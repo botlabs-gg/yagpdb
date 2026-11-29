@@ -19,7 +19,13 @@
         #mc-root[data-pane="edit"] .mc-preview-col,
         #mc-root:not([data-pane="edit"]) .mc-editor-col { display: none; }
         #mc-root[data-pane="preview"] .mc-view-bar { display: none !important; }
-        .mc-preview-wrap { position: static; }
+    }
+
+    /* Editor and preview scroll independently so the preview stays in view while building. */
+    @media (min-width: 992px) {
+        .mc-editor-col { max-height: calc(100vh - 90px); overflow-y: auto; }
+        .mc-preview-wrap { max-height: calc(100vh - 90px); }
+        .mc-preview-wrap > .card-body { overflow-y: auto; min-height: 0; }
     }
     .btn-group label.disabled { opacity: .5; pointer-events: none; }
 
@@ -37,7 +43,6 @@
     .mc-color-preset { width: 22px; height: 22px; cursor: pointer; }
     .mc-color-palette { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 
-    .mc-preview-wrap { position: sticky; top: 16px; }
     .mc-content { margin-bottom: 8px; white-space: pre-wrap; }
     .mc-embed { border-left: 4px solid #5865f2; background: #2b2d31; border-radius: 4px; padding: 10px 14px; margin-bottom: 8px; max-width: 100%; }
     .mc-embed-author { display: flex; align-items: center; font-weight: 600; margin-bottom: 4px; font-size: .85rem; }

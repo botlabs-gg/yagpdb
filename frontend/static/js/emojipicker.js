@@ -79,6 +79,7 @@
         document.removeEventListener("mousedown", picker.onOutside, true);
         document.removeEventListener("keydown", picker.onKey, true);
         window.removeEventListener("resize", picker.onResize);
+        document.removeEventListener("scroll", picker.onScroll, true);
         picker.el.remove();
         if (picker.anchor && document.body.contains(picker.anchor)) picker.anchor.focus();
     }
@@ -217,7 +218,8 @@
             anchor: anchor,
             onOutside: function (e) { if (!el.contains(e.target) && !anchor.contains(e.target)) close(); },
             onKey: function (e) { if (e.key === "Escape") { e.preventDefault(); close(); } },
-            onResize: function () { position(picker); }
+            onResize: function () { position(picker); },
+            onScroll: function (e) { if (!el.contains(e.target)) position(picker); }
         };
         openPicker = picker;
 
@@ -227,6 +229,7 @@
         document.addEventListener("mousedown", picker.onOutside, true);
         document.addEventListener("keydown", picker.onKey, true);
         window.addEventListener("resize", picker.onResize);
+        document.addEventListener("scroll", picker.onScroll, true);
         search.focus();
     }
 
