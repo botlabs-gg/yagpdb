@@ -29,6 +29,8 @@
 .mc-discord-preview .mc-md-quote { border-left: 4px solid #4e5058; margin: 2px 0; padding: 0 10px; color: #dbdee1; }
 .mc-discord-preview .mc-md-list { margin: 2px 0; padding-left: 22px; }
 .mc-discord-preview .mc-md-list li { margin: 1px 0; }
+.mc-discord-preview .mc-md-list .mc-md-list { margin: 0; }
+.mc-discord-preview .mc-md-timestamp { background: rgba(78, 80, 88, .48); border-radius: 3px; padding: 0 2px; }
 .mc-discord-preview .mc-md-code { background: #1e1f22; color: #dbdee1; padding: 1px 4px; border-radius: 3px; font-size: .85em; }
 .mc-discord-preview .mc-md-codeblock { background: #1e1f22; color: #dbdee1; padding: 8px 10px; border-radius: 4px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
 .mc-discord-preview .mc-md-codeblock code { background: none; padding: 0; }

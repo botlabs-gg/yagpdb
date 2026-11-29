@@ -28,6 +28,8 @@
         .mc-preview-wrap > .card-body { overflow-y: auto; min-height: 0; }
     }
     .btn-group label.disabled { opacity: .5; pointer-events: none; }
+    #mc-root[data-action="edit"] .mc-label-create,
+    #mc-root:not([data-action="edit"]) .mc-label-edit { display: none; }
 
     .mc-node { border: 1px solid rgba(128, 128, 128, .3); border-radius: 4px; margin-bottom: 12px; }
     .mc-node > .card-header { display: flex; align-items: center; padding: 8px 12px; }
@@ -195,7 +197,7 @@
                     <div id="mc-errors" class="alert alert-danger" style="display:none;"></div>
 
                     <button type="submit" id="mc-submit" class="btn btn-success btn-block">
-                        <span id="mc-submit-label">Create message</span>
+                        <span class="mc-label-create">Create message</span><span class="mc-label-edit">Edit Message</span>
                     </button>
                     <div id="mc-edit-hint" class="help-block text-center mt-1" style="display:none;">Load a message first to edit it.</div>
                 </div>
