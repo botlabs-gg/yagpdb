@@ -53,6 +53,9 @@ const InteractionResponseDeadline = 5 * time.Second
 
 const discordEpochMillis = 1420070400000
 
+// minRateLimitRetryAfter is the shortest wait in seconds after a 429 that doesn't say how long to wait.
+const minRateLimitRetryAfter = 1.0
+
 func interactionAge(interactionID int64) time.Duration {
 	return time.Since(time.UnixMilli((interactionID >> 22) + discordEpochMillis))
 }
@@ -172,22 +175,18 @@ func (s *Session) doRequest(method, urlStr, contentType string, b []byte, header
 
 	case 429: // TOO MANY REQUESTS - Rate limiting
 		rl := TooManyRequests{}
-		err = json.Unmarshal(response, &rl)
-		if err != nil {
-			// discord always sends a json body with its 429s, so this is cloudflare blocking every request from this IP
-			s.log(LogError, "429 without a discord ratelimit body, cloudflare is most likely blocking this IP, retry after: %qs, body: %q, url: %s", resp.Header.Get("Retry-After"), string(response), urlStr)
-			// get ratelimit from headers in case body doesn't have it.
-			retryAfter := resp.Header.Get("Retry-After")
-			if retryAfter != "" {
-				rl.RetryAfter, err = strconv.ParseFloat(retryAfter, 64)
-				if err != nil {
-					s.log(LogError, "request header rate limit unmarshal error, %s, %q, url: %s", err, string(response), urlStr)
-					return nil, true, false, err
-				}
-				rl.Global = true
-			} else {
-				return nil, true, false, err
-			}
+		if json.Unmarshal(response, &rl) != nil || rl.RetryAfter <= 0 {
+			// an IP block (from cloudflare or discord) has no retry_after in the body, only the Retry-After header,
+			// and retrying it right away is what extends the block
+			headerRetryAfter, _ := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64)
+			rl.RetryAfter = max(headerRetryAfter, minRateLimitRetryAfter)
+			rl.Global = true
+			s.log(LogError, "429 without a retry_after in the body, pausing every request for %s, body: %q, url: %s", rl.RetryAfterDur(), string(response), urlStr)
+		}
+		err = nil
+
+		if rl.Global {
+			s.Ratelimiter.SetGlobalTriggered(time.Now().Add(rl.RetryAfterDur()))
 		}
 
 		rl.Bucket = bucket.Key
