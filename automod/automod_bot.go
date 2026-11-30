@@ -402,6 +402,13 @@ func (p *Plugin) CheckTriggers(rulesets []*ParsedRuleset, gs *dstate.GuildSet, m
 }
 
 func (p *Plugin) RulesetRulesTriggered(ctxData *TriggeredRuleData, checkedConditions bool) {
+	// this runs in its own goroutine, where a panic would take down the whole process
+	defer func() {
+		if r := recover(); r != nil {
+			logger.WithField("guild", ctxData.GS.ID).Errorf("recovered from panic handling triggered automod rules\n%v\n%s", r, debug.Stack())
+		}
+	}()
+
 	ruleset := ctxData.Ruleset
 
 	if checkedConditions {

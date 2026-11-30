@@ -104,9 +104,21 @@ func MessageComponentFromJSON(b []byte) (MessageComponent, error) {
 	return u.MessageComponent, nil
 }
 
+// UnknownComponent holds a component type this library doesn't know yet. It keeps the raw json so the
+// component survives being marshaled again, and fits wherever a component can go so it never breaks decoding
+// the message around it.
 type UnknownComponent struct {
-	TopLevelComponent
+	ComponentType ComponentType
+	Raw           json.RawMessage
 }
+
+func (r UnknownComponent) Type() ComponentType    { return r.ComponentType }
+func (UnknownComponent) IsTopLevel() bool         { return true }
+func (UnknownComponent) IsModalSupported() bool   { return false }
+func (UnknownComponent) IsInteractive() bool      { return false }
+func (UnknownComponent) IsAllowedInLabel() bool   { return false }
+func (UnknownComponent) IsSectionComponent() bool { return true }
+func (UnknownComponent) IsAccessory() bool        { return true }
 
 // TopLevelComponent is an interface for message components which can be used on the top level of a message.
 type TopLevelComponent interface {
@@ -123,25 +135,25 @@ type InteractiveComponent interface {
 }
 
 func (r UnknownComponent) MarshalJSON() ([]byte, error) {
-	type unknownComponent UnknownComponent
+	if len(r.Raw) > 0 {
+		return r.Raw, nil
+	}
 	return json.Marshal(struct {
-		unknownComponent
 		Type ComponentType `json:"type"`
-	}{
-		Type: r.Type(),
-	})
+	}{r.ComponentType})
 }
 
 func (r *UnknownComponent) UnmarshalJSON(data []byte) error {
 	var v struct {
-		UnknownComponent UnknownComponent `json:"components"`
+		Type ComponentType `json:"type"`
 	}
-	err := json.Unmarshal(data, &v)
-	if err != nil {
+	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
-	*r = v.UnknownComponent
-	return err
+
+	r.ComponentType = v.Type
+	r.Raw = append(json.RawMessage(nil), data...)
+	return nil
 }
 
 // ActionsRow is a container for interactive components within one row.
@@ -558,7 +570,11 @@ func (l *Label) UnmarshalJSON(data []byte) error {
 	}
 
 	*l = Label(v.label)
-	l.Component = v.RawComponent.MessageComponent.(InteractiveComponent)
+	comp, ok := v.RawComponent.MessageComponent.(InteractiveComponent)
+	if !ok {
+		return errors.New("non interactive component passed to label")
+	}
+	l.Component = comp
 	return nil
 }
 
