@@ -57,7 +57,7 @@ func textContainer(color int, sections ...string) discordgo.Container {
 		}
 
 		if len(container.Components) > 0 {
-			container.Components = append(container.Components, discordgo.Separator{Divider: true})
+			container.Components = append(container.Components, discordgo.Separator{})
 		}
 		container.Components = append(container.Components, discordgo.TextDisplay{Content: v})
 	}
@@ -109,7 +109,7 @@ func (g *Game) menuDisplay() discordgo.Container {
 	container := *g.lastMenuDisplay
 	if len(g.menuNotices) > 0 {
 		container.Components = append(slices.Clone(container.Components),
-			discordgo.Separator{Divider: true},
+			discordgo.Separator{},
 			discordgo.TextDisplay{Content: strings.Join(g.menuNotices, "\n")},
 		)
 	}

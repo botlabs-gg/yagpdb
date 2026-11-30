@@ -579,7 +579,7 @@ func renderFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, ite
 
 	for i, item := range items {
 		if i > 0 {
-			container.Components = append(container.Components, discordgo.Separator{Divider: true, Spacing: discordgo.SeparatorSpacingSmall})
+			container.Components = append(container.Components, discordgo.Separator{Spacing: discordgo.SeparatorSpacingSmall})
 		}
 		container.Components = append(container.Components, renderItem(item))
 	}

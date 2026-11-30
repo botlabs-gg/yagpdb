@@ -775,7 +775,7 @@ const (
 // Separator represents separator component.
 type Separator struct {
 	ID      int              `json:"id,omitempty"`
-	Divider bool             `json:"divider,omitempty"`
+	Divider *bool            `json:"divider,omitempty"`
 	Spacing SeparatorSpacing `json:"spacing,omitempty"`
 }
 

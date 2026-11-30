@@ -619,9 +619,18 @@ func CreateFile(msgFiles *[]*discordgo.File, values ...any) (*discordgo.Componen
 	return &cFile, err
 }
 
-func CreateSeparator(large any) *discordgo.Separator {
-	if separator, ok := large.(*discordgo.Separator); ok {
+func CreateSeparator(value any) *discordgo.Separator {
+	if separator, ok := value.(*discordgo.Separator); ok {
 		return separator
+	}
+
+	large := value
+	var divider *bool
+	if opts, ok := asStringMap(value); ok {
+		large = opts["large"]
+		if d, ok := opts["divider"].(bool); ok {
+			divider = &d
+		}
 	}
 
 	spacing := discordgo.SeparatorSpacingSmall
@@ -629,6 +638,7 @@ func CreateSeparator(large any) *discordgo.Separator {
 		spacing = discordgo.SeparatorSpacingLarge
 	}
 	return &discordgo.Separator{
+		Divider: divider,
 		Spacing: spacing,
 	}
 }
