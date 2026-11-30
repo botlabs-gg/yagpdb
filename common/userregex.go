@@ -100,10 +100,17 @@ func NewUserRegexCache() *ccache.Cache {
 	return ccache.New(ccache.Configure().MaxSize(UserRegexCacheBudget))
 }
 
+// userRegexCacheKey scopes a cache entry to the program size cap it was checked against, so the same
+// cache can safely hold regexes checked with different limits without a cap leaking past a lookup.
+func userRegexCacheKey(pattern string, maxProgramSize int) string {
+	return fmt.Sprintf("%s\x00%d", pattern, maxProgramSize)
+}
+
 // FetchUserRegex returns the compiled pattern from a cache made by NewUserRegexCache, or nil if the pattern is
 // invalid or too complex. Invalid patterns are cached too so they aren't compiled again for every message.
 func FetchUserRegex(cache *ccache.Cache, pattern string, maxProgramSize int) *regexp.Regexp {
-	item, err := cache.Fetch(pattern, time.Minute*10, func() (any, error) {
+	key := userRegexCacheKey(pattern, maxProgramSize)
+	item, err := cache.Fetch(key, time.Minute*10, func() (any, error) {
 		return compileCachedUserRegex(pattern, maxProgramSize), nil
 	})
 	if err != nil {
