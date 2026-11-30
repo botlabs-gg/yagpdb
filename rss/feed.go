@@ -33,8 +33,8 @@ import (
 )
 
 const (
-	PollInterval       = time.Minute * 5
-	maxConcurrentFeeds = 10
+	PollInterval       = time.Minute
+	maxConcurrentFeeds = 25
 	// each attempt gets feedFetchTimeout, and a fetch may make one through the proxy and a direct one
 	feedFetchTimeout  = 30 * time.Second
 	feedFetchDeadline = 2 * feedFetchTimeout
@@ -60,8 +60,9 @@ const (
 	// some hosts ask for a retry within a minute and rate limit us again on the next poll
 	minFeedCooldown = 15 * time.Minute
 
-	// a failing feed is retried after one poll interval, doubling up to this, instead of every poll for the
-	// whole grace period
+	// a failing feed is retried after minFailureBackoff, doubling up to maxFailureBackoff, instead of every
+	// poll for the whole grace period
+	minFailureBackoff = 5 * time.Minute
 	maxFailureBackoff = 2 * time.Hour
 
 	maxFeedSize  = 8 << 20
@@ -371,7 +372,7 @@ var transientClientStatuses = []int{
 
 // isPermanentStatus reports whether a status means the feed is broken rather than
 // having a bad day. the rest of the 4xx range says the request itself is wrong, and
-// repeating it every 5 minutes won't make it right.
+// repeating it every poll won't make it right.
 func isPermanentStatus(status int) bool {
 	return status >= 400 && status < 500 && !slices.Contains(transientClientStatuses, status)
 }
@@ -398,7 +399,7 @@ func cooldownFor(err *fetchError) time.Duration {
 
 // failureBackoff returns how long to wait before retrying a feed that has failed this many times in a row
 func failureBackoff(failures int) time.Duration {
-	backoff := PollInterval
+	backoff := minFailureBackoff
 	for i := 1; i < failures && backoff < maxFailureBackoff; i++ {
 		backoff *= 2
 	}

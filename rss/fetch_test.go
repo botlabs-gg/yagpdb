@@ -222,10 +222,10 @@ func TestFetchFeedRejectsNonFeed(t *testing.T) {
 
 func TestFailureBackoff(t *testing.T) {
 	want := map[int]time.Duration{
-		1:   PollInterval,
-		2:   2 * PollInterval,
-		3:   4 * PollInterval,
-		5:   16 * PollInterval,
+		1:   minFailureBackoff,
+		2:   2 * minFailureBackoff,
+		3:   4 * minFailureBackoff,
+		5:   16 * minFailureBackoff,
 		6:   maxFailureBackoff,
 		100: maxFailureBackoff,
 	}
