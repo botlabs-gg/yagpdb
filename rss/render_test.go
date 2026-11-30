@@ -47,7 +47,7 @@ func TestRenderFeedContainer(t *testing.T) {
 		t.Errorf("first item rendered as %q, want %q", got, want)
 	}
 
-	if sep := container.Components[2].(discordgo.Separator); !sep.Divider {
+	if sep := container.Components[2].(discordgo.Separator); sep.Divider != nil && !*sep.Divider {
 		t.Error("expected a divider between items")
 	}
 

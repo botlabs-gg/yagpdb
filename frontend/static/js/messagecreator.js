@@ -881,7 +881,8 @@
                     return codePairs("sdict", item);
                 }))]);
             } else if (c.type === 14) {
-                entries.push(["separator", c.spacing === 2 ? "true" : "false"]);
+                let large = c.spacing === 2 ? "true" : "false";
+                entries.push(["separator", c.divider === false ? codePairs("sdict", [["large", large], ["divider", "false"]]) : large]);
             } else if (c.type === 17) {
                 let pairs = [];
                 if (typeof c.accent_color === "number") pairs.push(["color", String(c.accent_color)]);

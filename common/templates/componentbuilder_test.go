@@ -412,3 +412,25 @@ func TestComponentBuilderSetDelFromMessage(t *testing.T) {
 		t.Error("editing the copied builder changed the source")
 	}
 }
+
+func TestSeparatorDivider(t *testing.T) {
+	cases := []struct {
+		value any
+		want  string
+	}{
+		{nil, `{"spacing":1,"type":14}`},
+		{true, `{"spacing":2,"type":14}`},
+		{SDict{"divider": false}, `{"divider":false,"spacing":1,"type":14}`},
+		{SDict{"divider": false, "large": true}, `{"divider":false,"spacing":2,"type":14}`},
+		{SDict{"divider": true}, `{"divider":true,"spacing":1,"type":14}`},
+	}
+	for _, tc := range cases {
+		encoded, err := json.Marshal(CreateSeparator(tc.value))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != tc.want {
+			t.Errorf("separator %v encoded as %s, want %s", tc.value, encoded, tc.want)
+		}
+	}
+}
