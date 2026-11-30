@@ -242,7 +242,9 @@ func (yc *YAGCommand) Run(data *dcmd.Data) (any, error) {
 	}
 
 	cmdFullName := yc.Name
-	if len(data.ContainerChain) > 1 {
+	if canonical := yc.CanonicalName(); canonical != "" {
+		cmdFullName = canonical
+	} else if len(data.ContainerChain) > 1 {
 		lastContainer := data.ContainerChain[len(data.ContainerChain)-1]
 		cmdFullName = lastContainer.Names[0] + " " + cmdFullName
 	}
@@ -1086,6 +1088,10 @@ func removeRunningCommand(guildID, channelID, authorID int64, cmd *YAGCommand) {
 }
 
 func (yc *YAGCommand) FindNameFromContainerChain(cc []*dcmd.Container) string {
+	if canonical := yc.CanonicalName(); canonical != "" {
+		return canonical
+	}
+
 	name := ""
 	for _, v := range cc {
 		if len(v.Names) < 1 {
