@@ -3,8 +3,10 @@ package rss
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,7 +16,14 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/mediocregopher/radix/v3"
 	"github.com/mmcdole/gofeed"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
+
+var metricDirectFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "yagpdb_rss_direct_fallbacks_total",
+	Help: "RSS feed fetches retried directly after the proxied fetch failed, by result",
+}, []string{"result"})
 
 // feedState is what we remember about a feed url between polls: the validators needed
 // for conditional requests, and how it has been behaving
@@ -24,6 +33,8 @@ type feedState struct {
 
 	LastSuccess   time.Time
 	FirstFailure  time.Time
+	Failures      int
+	RetryAt       time.Time
 	LastError     string
 	CooldownUntil time.Time
 }
@@ -40,6 +51,8 @@ type fetchError struct {
 	StatusCode int
 	RetryAfter time.Duration
 	Err        error
+	// Public explains the error to server admins, Err can carry network details that must stay in our logs
+	Public string
 }
 
 func (e *fetchError) Error() string {
@@ -53,38 +66,136 @@ func (e *fetchError) Unwrap() error {
 	return e.Err
 }
 
-var (
-	feedClientOnce sync.Once
-	feedClient     *http.Client
-)
+// publicFeedError explains why a feed couldn't be fetched without network details such as addresses,
+// proxy responses or certificate contents
+func publicFeedError(err error) string {
+	var blocked *blockedFeedDomainError
+	if errors.As(err, &blocked) {
+		return blocked.Error()
+	}
+
+	var fErr *fetchError
+	if !errors.As(err, &fErr) {
+		return "the feed couldn't be fetched"
+	}
+
+	switch status := fErr.StatusCode; {
+	case fErr.Public != "":
+		return fErr.Public
+	case status == http.StatusNotFound || status == http.StatusGone:
+		return fmt.Sprintf("the feed URL no longer exists (%d %s)", status, http.StatusText(status))
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return fmt.Sprintf("the site refused access to the feed (%d %s)", status, http.StatusText(status))
+	case status == http.StatusTooManyRequests:
+		return "the site is rate limiting us (429 Too Many Requests)"
+	case status >= 400 && status < 500:
+		return fmt.Sprintf("the site rejected the request (%d %s)", status, statusLabel(status))
+	case status >= 500:
+		return fmt.Sprintf("the site is having problems (%d %s)", status, statusLabel(status))
+	}
+	return "the site couldn't be reached"
+}
+
+func statusLabel(status int) string {
+	if text := http.StatusText(status); text != "" {
+		return text
+	}
+	return "error"
+}
 
 // feed urls are user supplied, so direct fetches may only reach public addresses
 var feedDialContext = common.PublicOnlyDialContext
 
-// feedHTTPClient is shared across fetches so connections are pooled and reused
-func feedHTTPClient() *http.Client {
-	feedClientOnce.Do(func() {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.DialContext = feedDialContext
+// feedClients fetches feeds through the configured proxy, and directly only when that fails
+type feedClients struct {
+	proxy  *http.Client
+	direct *http.Client
+}
 
-		if proxy := common.ConfHttpProxy.GetString(); len(proxy) > 0 {
-			proxyURL, err := url.Parse(proxy)
-			if err != nil {
-				logger.WithError(err).WithField("proxy", proxy).Warn("Invalid HTTP proxy configured for RSS fetcher, falling back to direct fetch")
-			} else {
-				// the proxy itself is usually on a private address, its egress rules decide what is reachable
-				transport.DialContext = http.DefaultTransport.(*http.Transport).DialContext
-				transport.Proxy = http.ProxyURL(proxyURL)
-			}
-		}
+var (
+	feedClientsOnce    sync.Once
+	defaultFeedClients *feedClients
+)
 
-		feedClient = &http.Client{
-			Timeout:   feedFetchTimeout,
-			Transport: transport,
-		}
+// getFeedClients is shared across fetches so connections are pooled and reused
+func getFeedClients() *feedClients {
+	feedClientsOnce.Do(func() {
+		defaultFeedClients = newFeedClients(common.ConfHttpProxy.GetString())
 	})
+	return defaultFeedClients
+}
 
-	return feedClient
+func newFeedClients(proxy string) *feedClients {
+	direct := http.DefaultTransport.(*http.Transport).Clone()
+	direct.DialContext = feedDialContext
+	clients := &feedClients{direct: newFeedHTTPClient(direct)}
+
+	if proxy == "" {
+		return clients
+	}
+
+	proxyURL, err := url.Parse(proxy)
+	if err != nil {
+		logger.WithError(err).WithField("proxy", proxy).Warn("Invalid HTTP proxy configured for RSS fetcher, fetching directly only")
+		return clients
+	}
+
+	// the proxy itself is usually on a private address, its egress rules decide what is reachable
+	proxied := http.DefaultTransport.(*http.Transport).Clone()
+	proxied.Proxy = http.ProxyURL(proxyURL)
+	clients.proxy = newFeedHTTPClient(proxied)
+	return clients
+}
+
+func newFeedHTTPClient(transport *http.Transport) *http.Client {
+	return &http.Client{
+		Timeout:       feedFetchTimeout,
+		Transport:     transport,
+		CheckRedirect: checkFeedRedirect,
+	}
+}
+
+// do fetches through the proxy and retries directly when the proxy couldn't reach the host or was refused
+func (c *feedClients) do(req *http.Request) (*http.Response, error) {
+	if c.proxy == nil {
+		return c.direct.Do(req)
+	}
+
+	resp, err := c.proxy.Do(req)
+	if !shouldRetryDirectly(resp, err) {
+		return resp, err
+	}
+
+	if resp != nil {
+		drainBody(resp)
+		resp.Body.Close()
+	}
+
+	directResp, directErr := c.direct.Do(req.Clone(req.Context()))
+	if directErr != nil {
+		metricDirectFallbacks.With(prometheus.Labels{"result": "error"}).Inc()
+	} else {
+		metricDirectFallbacks.With(prometheus.Labels{"result": "ok"}).Inc()
+	}
+	return directResp, directErr
+}
+
+// shouldRetryDirectly is true when the proxied fetch got no response, which covers the proxy being down and
+// the proxy failing to reach the host, or a 403 that may be a block on the proxy's address. A 429 is left
+// alone, retrying it from another address would dodge the host's rate limit.
+func shouldRetryDirectly(resp *http.Response, err error) bool {
+	if err != nil {
+		var blocked *blockedFeedDomainError
+		return !errors.As(err, &blocked)
+	}
+	return resp.StatusCode == http.StatusForbidden
+}
+
+func checkFeedRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	return checkFeedDomainAllowed(req.URL.String())
 }
 
 // fetchFeed fetches and parses a feed url. when state carries validators from an earlier
@@ -93,7 +204,7 @@ func feedHTTPClient() *http.Client {
 func fetchFeed(ctx context.Context, feedURL string, state *feedState) (*fetchResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
-		return nil, &fetchError{Err: err}
+		return nil, &fetchError{Err: err, Public: "the feed URL isn't valid"}
 	}
 
 	req.Header.Set("User-Agent", feedUserAgent)
@@ -107,7 +218,7 @@ func fetchFeed(ctx context.Context, feedURL string, state *feedState) (*fetchRes
 		}
 	}
 
-	resp, err := feedHTTPClient().Do(req)
+	resp, err := getFeedClients().do(req)
 	if err != nil {
 		return nil, &fetchError{Err: err}
 	}
@@ -129,15 +240,20 @@ func fetchFeed(ctx context.Context, feedURL string, state *feedState) (*fetchRes
 	// a feed that doesn't fit in memory is a feed we don't post
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedSize+1))
 	if err != nil {
-		return nil, &fetchError{Err: err}
+		return nil, &fetchError{Err: err, Public: "the site stopped sending the feed partway through"}
 	}
 	if len(body) > maxFeedSize {
-		return nil, &fetchError{Err: fmt.Errorf("feed is bigger than the %dMB limit", maxFeedSize>>20)}
+		tooBig := fmt.Sprintf("the feed is bigger than the %dMB limit", maxFeedSize>>20)
+		return nil, &fetchError{Err: errors.New(tooBig), Public: tooBig}
 	}
 
 	feed, err := gofeed.NewParser().Parse(bytes.NewReader(body))
+	if errors.Is(err, gofeed.ErrFeedTypeNotDetected) {
+		notFeed := fmt.Sprintf("the URL returned %s instead of an RSS, Atom or JSON feed", describeContentType(resp.Header.Get("Content-Type")))
+		return nil, &fetchError{Err: errors.New(notFeed), Public: notFeed}
+	}
 	if err != nil {
-		return nil, &fetchError{Err: err}
+		return nil, &fetchError{Err: err, Public: "the feed couldn't be read, it isn't valid RSS, Atom or JSON"}
 	}
 
 	return &fetchResult{
@@ -145,6 +261,17 @@ func fetchFeed(ctx context.Context, feedURL string, state *feedState) (*fetchRes
 		ETag:         resp.Header.Get("ETag"),
 		LastModified: resp.Header.Get("Last-Modified"),
 	}, nil
+}
+
+func describeContentType(header string) string {
+	mediaType, _, err := mime.ParseMediaType(header)
+	switch {
+	case err != nil || mediaType == "":
+		return "something else"
+	case mediaType == "text/html":
+		return "a web page"
+	}
+	return mediaType
 }
 
 // drainBody reads the leftovers of a response we're not parsing, so the connection
@@ -186,12 +313,15 @@ func LoadFeedState(feedURL string) (*feedState, error) {
 		return &feedState{}, err
 	}
 
+	failures, _ := strconv.Atoi(raw["failures"])
 	return &feedState{
 		ETag:          raw["etag"],
 		LastModified:  raw["last_modified"],
 		LastError:     raw["last_error"],
 		LastSuccess:   parseUnix(raw["last_success"]),
 		FirstFailure:  parseUnix(raw["first_failure"]),
+		Failures:      failures,
+		RetryAt:       parseUnix(raw["retry_at"]),
 		CooldownUntil: parseUnix(raw["cooldown_until"]),
 	}, nil
 }
@@ -228,7 +358,7 @@ func recordFetchSuccess(feedURL string, res *fetchResult) {
 		set["last_modified"] = res.LastModified
 	}
 
-	saveFeedState(feedURL, set, "first_failure", "last_error", "cooldown_until")
+	saveFeedState(feedURL, set, "first_failure", "failures", "retry_at", "last_error", "cooldown_until")
 }
 
 func parseUnix(v string) time.Time {

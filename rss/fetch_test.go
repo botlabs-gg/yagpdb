@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,8 @@ func TestCooldownFor(t *testing.T) {
 	}{
 		{"no error", nil, 0},
 		{"rate limited without a hint", &fetchError{StatusCode: http.StatusTooManyRequests}, defaultFeedCooldown},
-		{"rate limited with a hint", &fetchError{StatusCode: http.StatusTooManyRequests, RetryAfter: time.Minute}, time.Minute},
+		{"rate limited with a short hint", &fetchError{StatusCode: http.StatusTooManyRequests, RetryAfter: time.Minute}, minFeedCooldown},
+		{"rate limited with a long hint", &fetchError{StatusCode: http.StatusTooManyRequests, RetryAfter: time.Hour}, time.Hour},
 		{"unavailable without a hint", &fetchError{StatusCode: http.StatusServiceUnavailable}, 0},
 		{"unavailable with a hint", &fetchError{StatusCode: http.StatusServiceUnavailable, RetryAfter: time.Hour}, time.Hour},
 		{"capped", &fetchError{StatusCode: http.StatusTooManyRequests, RetryAfter: 30 * 24 * time.Hour}, maxFeedCooldown},
@@ -209,8 +211,28 @@ func TestFetchFeedRejectsNonFeed(t *testing.T) {
 	}))
 	defer server.Close()
 
-	if _, err := fetchFeed(context.Background(), server.URL, nil); err == nil {
+	_, err := fetchFeed(context.Background(), server.URL, nil)
+	if err == nil {
 		t.Fatal("expected an error for a non-feed response")
+	}
+	if !strings.Contains(err.Error(), "a web page instead of") {
+		t.Errorf("expected the error to say a web page came back, got %q", err)
+	}
+}
+
+func TestFailureBackoff(t *testing.T) {
+	want := map[int]time.Duration{
+		1:   PollInterval,
+		2:   2 * PollInterval,
+		3:   4 * PollInterval,
+		5:   16 * PollInterval,
+		6:   maxFailureBackoff,
+		100: maxFailureBackoff,
+	}
+	for failures, expected := range want {
+		if got := failureBackoff(failures); got != expected {
+			t.Errorf("failureBackoff(%d) = %s, want %s", failures, got, expected)
+		}
 	}
 }
 
@@ -244,5 +266,39 @@ func TestCollectPostableItems(t *testing.T) {
 	}
 	if items[1].PublishedAt != nil {
 		t.Error("an undated item should have no publish time")
+	}
+}
+
+func TestPublicFeedErrorHidesNetworkDetails(t *testing.T) {
+	networkErr := &fetchError{Err: errors.New(`Get "https://example.com/feed": Proxy Error: server_error Error creating ext request: Destination host connect timeout dial tcp 10.0.0.5:3128`)}
+	if got := publicFeedError(networkErr); got != "the site couldn't be reached" {
+		t.Errorf("network error shown as %q", got)
+	}
+
+	cases := map[string]error{
+		"the feed URL no longer exists (404 Not Found)":                      &fetchError{StatusCode: http.StatusNotFound},
+		"the site refused access to the feed (403 Forbidden)":                &fetchError{StatusCode: http.StatusForbidden},
+		"the site is having problems (522 error)":                            &fetchError{StatusCode: 522},
+		"the site rejected the request (400 Bad Request)":                    &fetchError{StatusCode: http.StatusBadRequest},
+		"the feed couldn't be fetched":                                       errors.New("dial tcp 10.0.0.5:443: i/o timeout"),
+		"YouTube isn't supported in RSS feeds, use the YouTube feed instead": &fetchError{Err: &url.Error{Op: "Get", URL: "https://example.com", Err: &blockedFeedDomainError{name: "YouTube"}}},
+	}
+	for want, err := range cases {
+		if got := publicFeedError(err); got != want {
+			t.Errorf("publicFeedError(%v) = %q, want %q", err, got, want)
+		}
+	}
+}
+
+func TestFetchFeedErrorsArePublic(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		w.Write([]byte("<rss><channel><item>"))
+	}))
+	defer server.Close()
+
+	_, err := fetchFeed(context.Background(), server.URL, nil)
+	if got := publicFeedError(err); got != "the feed couldn't be read, it isn't valid RSS, Atom or JSON" {
+		t.Errorf("broken feed shown as %q", got)
 	}
 }

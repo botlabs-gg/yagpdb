@@ -25,7 +25,8 @@
                 <form class="no-unsaved-popup" method="post" action="/manage/{{.ActiveGuild.ID}}/rss">
                     <div class="form-group">
                         <label for="rss-feed-url">Feed URL</label>
-                        <input type="url" class="form-control" id="rss-feed-url" name="FeedURL" required>
+                        <input type="url" class="form-control" id="rss-feed-url" name="FeedURL" aria-describedby="rss-feed-url-help" required>
+                        <small id="rss-feed-url-help" class="form-text">YouTube, Reddit and Twitch aren't supported here, use their own feeds in the sidebar instead.</small>
                     </div>
 
                     <div class="form-group">
@@ -60,7 +61,7 @@
                 <h2 class="card-title">Current RSS feeds</h2>
             </header>
             <div class="card-body">
-                <p>Feeds are checked every 5 minutes. A feed is disabled right away if its URL starts returning a 4xx error such as 401, 403 or 404, after 48 hours of consecutive failures for any other error, if premium expires, or if the bot can't send the feed in the channel.</p>
+                <p>Feeds are checked every 5 minutes, and a failing feed is retried less often the longer it keeps failing, up to every 2 hours. A feed is disabled right away if its URL starts returning a 4xx error such as 401, 403 or 404, after 12 hours of consecutive failures for any other error, if premium expires, or if the bot can't send the feed in the channel. Feeds from the same site are checked one at a time, and if a site asks us to slow down, all of its feeds pause until it allows requests again.</p>
                 <table class="table table-responsive-md table-sm mb-0 tgl-compact feed-table">
                   <thead>
                     <tr>

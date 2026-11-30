@@ -128,12 +128,16 @@ func (p *Plugin) HandleNew(w http.ResponseWriter, r *http.Request) (web.Template
 	}
 
 	feedURL := strings.TrimSpace(data.FeedURL)
-	fetchCtx, cancel := context.WithTimeout(ctx, feedFetchTimeout)
+	if err := checkFeedDomainAllowed(feedURL); err != nil {
+		return templateData.AddAlerts(web.ErrorAlert(err.Error())), nil
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, feedFetchDeadline)
 	defer cancel()
 
 	res, err := fetchFeed(fetchCtx, feedURL, nil)
 	if err != nil {
-		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("Couldn't read an RSS/Atom/JSON feed from that URL: %v", err))), nil
+		return templateData.AddAlerts(web.ErrorAlert("Couldn't add that feed: " + publicFeedError(err))), nil
 	}
 
 	mentionRoles := data.MentionRoles
@@ -182,6 +186,8 @@ func feedStatus(sub *models.RSSFeedSubscription) (status string, class string) {
 	}
 
 	lastError := common.CutStringShort(state.LastError, 200)
+	domain := feedDomain(sub.FeedURL)
+	domainUntil := domainCooldownUntil(domain)
 
 	switch {
 	case !sub.Enabled && lastError != "":
@@ -190,6 +196,10 @@ func feedStatus(sub *models.RSSFeedSubscription) (status string, class string) {
 		return "Disabled", "text-muted"
 	case state.CooldownUntil.After(time.Now()):
 		return "Rate limited by the feed host, retrying " + common.HumanizeTime(common.DurationPrecisionMinutes, state.CooldownUntil), "text-warning"
+	case !domainUntil.IsZero():
+		return "Rate limited by " + domain + ", retrying " + common.HumanizeTime(common.DurationPrecisionMinutes, domainUntil), "text-warning"
+	case !state.FirstFailure.IsZero() && state.RetryAt.After(time.Now()):
+		return fmt.Sprintf("Failing since %s, retrying %s: %s", common.HumanizeTime(common.DurationPrecisionMinutes, state.FirstFailure), common.HumanizeTime(common.DurationPrecisionMinutes, state.RetryAt), lastError), "text-warning"
 	case !state.FirstFailure.IsZero():
 		return fmt.Sprintf("Failing since %s: %s", common.HumanizeTime(common.DurationPrecisionMinutes, state.FirstFailure), lastError), "text-warning"
 	case !state.LastSuccess.IsZero():
@@ -236,6 +246,10 @@ func (p *Plugin) HandleEdit(w http.ResponseWriter, r *http.Request) (web.Templat
 	data := ctx.Value(common.ContextKeyParsedForm).(*RSSFeedForm)
 
 	if !sub.Enabled && data.Enabled {
+		if err := checkFeedDomainAllowed(sub.FeedURL); err != nil {
+			return templateData.AddAlerts(web.ErrorAlert(err.Error())), nil
+		}
+
 		enabledLimit := MaxRSSFeedsForContext(ctx)
 		enabledCount, err := models.RSSFeedSubscriptions(
 			models.RSSFeedSubscriptionWhere.GuildID.EQ(sub.GuildID),
@@ -267,7 +281,7 @@ func (p *Plugin) HandleEdit(w http.ResponseWriter, r *http.Request) (web.Templat
 
 	if reEnabled {
 		// give a feed that was turned back on a clean slate to fail from
-		saveFeedState(strings.TrimSpace(sub.FeedURL), nil, "first_failure", "last_error", "cooldown_until")
+		saveFeedState(strings.TrimSpace(sub.FeedURL), nil, "first_failure", "failures", "retry_at", "last_error", "cooldown_until")
 	}
 
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyUpdatedFeed, &cplogs.Param{Type: cplogs.ParamTypeString, Value: sub.FeedURL}))
