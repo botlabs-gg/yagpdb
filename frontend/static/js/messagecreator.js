@@ -959,7 +959,7 @@
             a.appendChild(span(e.author.name));
             main.appendChild(a);
         }
-        if (e.title) main.appendChild(div("mc-embed-title", e.title)); // titles render no markdown on Discord
+        if (e.title) { let t = div("mc-embed-title"); t.appendChild(renderInlineMarkdown(e.title)); main.appendChild(t); }
         if (e.description) { let d = div("mc-embed-desc"); d.appendChild(renderMarkdown(e.description)); main.appendChild(d); }
         if (e.fields && e.fields.length) {
             let grid = div("mc-embed-fields");

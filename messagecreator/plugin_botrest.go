@@ -16,6 +16,8 @@ import (
 
 var _ internalapi.InternalAPIPlugin = (*Plugin)(nil)
 
+var errBotCantReadChannel = errors.New("the bot needs the View Channel and Read Message History permissions in that channel")
+
 func (p *Plugin) InitInternalAPIRoutes(mux *goji.Mux) {
 	if !bot.Enabled {
 		return
@@ -31,6 +33,16 @@ func channelInGuild(guildID, channelID int64) bool {
 		return false
 	}
 	return guild.GetChannelOrThread(channelID) != nil
+}
+
+// botCanReadChannel avoids fetching from channels the bot can't read, since discord counts each 403 towards blocking the IP.
+func botCanReadChannel(guildID, channelID int64) bool {
+	guild := bot.State.GetGuild(guildID)
+	if guild == nil {
+		return false
+	}
+	canRead, _ := bot.BotHasPermissionGS(guild, channelID, discordgo.PermissionViewChannel|discordgo.PermissionReadMessageHistory)
+	return canRead
 }
 
 func handleBotSend(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +97,10 @@ func handleBotEdit(w http.ResponseWriter, r *http.Request) {
 		internalapi.ServerError(w, r, errors.New("channel does not belong to this server"))
 		return
 	}
+	if !botCanReadChannel(guildID, req.ChannelID) {
+		internalapi.ServerError(w, r, errBotCantReadChannel)
+		return
+	}
 
 	existing, err := common.BotSession.ChannelMessage(req.ChannelID, req.MessageID)
 	if err != nil {
@@ -126,6 +142,10 @@ func handleBotGetMessage(w http.ResponseWriter, r *http.Request) {
 
 	if !channelInGuild(guildID, channelID) {
 		internalapi.ServerError(w, r, errors.New("channel does not belong to this server"))
+		return
+	}
+	if !botCanReadChannel(guildID, channelID) {
+		internalapi.ServerError(w, r, errBotCantReadChannel)
 		return
 	}
 

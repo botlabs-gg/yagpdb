@@ -12,7 +12,7 @@ package web
 //    - Makes sure the string is shorter than maxLen and bigger than minLen
 // regex string: `valid:"regex,{maxLen}"`
 //    - Makes sure the string is shorter than maxLen
-//    - Makes sure the regex compiles without errors
+//    - Makes sure the regex compiles without errors and isn't too complex
 // template string: `valid:"tmpl,{maxLen}"`
 //    - Makes sure the string is shorter than maxLen)
 //    - Makes sure the templates parses without errors
@@ -28,12 +28,12 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/lib/dstate"
@@ -314,8 +314,7 @@ func ValidateRegexField(s string, max int) error {
 		return fmt.Errorf("too long (max %d)", max)
 	}
 
-	_, err := regexp.Compile(s)
-	return err
+	return common.CheckUserRegex(s, common.MaxTriggerRegexProgramSize)
 }
 
 func ValidateStringField(s string, tags *ValidationTag, guild *dstate.GuildSet) (str string, err error) {

@@ -18,16 +18,27 @@ import (
 	"goji.io/pat"
 )
 
-var messageRatelimiter = multiratelimit.NewMultiRatelimiter(1.0/60.0, 1)
+var (
+	messageRatelimiter = multiratelimit.NewMultiRatelimiter(1.0/60.0, 1)
+	loadRatelimiter    = multiratelimit.NewMultiRatelimiter(10.0/60.0, 5)
+)
 
 type ratelimitKey struct{ guild, user int64 }
 
 func allowAction(ctx context.Context, guildID int64) bool {
+	return allowWith(messageRatelimiter, ctx, guildID)
+}
+
+func allowLoad(ctx context.Context, guildID int64) bool {
+	return allowWith(loadRatelimiter, ctx, guildID)
+}
+
+func allowWith(limiter *multiratelimit.MultiRatelimiter, ctx context.Context, guildID int64) bool {
 	var userID int64
 	if u := web.ContextUser(ctx); u != nil {
 		userID = u.ID
 	}
-	return messageRatelimiter.AllowN(ratelimitKey{guildID, userID}, time.Now(), 1)
+	return limiter.AllowN(ratelimitKey{guildID, userID}, time.Now(), 1)
 }
 
 //go:embed assets/messagecreator.html
@@ -192,6 +203,11 @@ func handleLoad(w http.ResponseWriter, r *http.Request) {
 	perms, err := activeGuild.GetMemberPermissions(channelID, member.User.ID, member.Roles)
 	if err != nil || perms&readPerms != readPerms {
 		writeErr("You can't read messages in that channel")
+		return
+	}
+
+	if !allowLoad(r.Context(), activeGuild.ID) {
+		writeErr("You're loading messages too fast, wait a few seconds and try again")
 		return
 	}
 

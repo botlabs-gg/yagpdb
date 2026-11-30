@@ -718,9 +718,9 @@ var ModerationCommands = []*commands.YAGCommand{
 					}
 				}
 
-				parsedRe, err := regexp.Compile(re)
+				parsedRe, _, err := common.CompileUserRegex(re, common.MaxTriggerRegexProgramSize)
 				if err != nil {
-					return "Invalid regexp", err
+					return "Invalid regex: " + err.Error(), nil
 				}
 
 				invertMatch := parsed.Switches["im"].Bool()

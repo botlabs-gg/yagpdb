@@ -21,6 +21,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/premium"
 	"github.com/botlabs-gg/yagpdb/v2/reputation/models"
 	"github.com/botlabs-gg/yagpdb/v2/web"
+	"github.com/karlseguin/ccache"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 )
 
@@ -54,8 +55,11 @@ func (p *Plugin) AddCommands() {
 }
 
 func (p *Plugin) BotInit() {
+	thanksRegexCache = common.NewUserRegexCache()
 	eventsystem.AddHandlerAsyncLastLegacy(p, handleMessageCreate, eventsystem.EventMessageCreate)
 }
+
+var thanksRegexCache *ccache.Cache
 
 var thanksRegex = regexp.MustCompile(`(?i)( |\n|^)(thanks?|danks|ty|thx|\+rep|\+ ?\<\@[0-9]*\>)( |\pP|\n|$)`)
 
@@ -87,7 +91,7 @@ func handleMessageCreate(evt *eventsystem.EventData) {
 	usedRegex := thanksRegex
 	if conf.ThanksRegex.Valid {
 		if isPrem, _ := premium.IsGuildPremium(msg.GuildID); isPrem {
-			if custom, err := regexp.Compile(conf.ThanksRegex.String); err == nil {
+			if custom := common.FetchUserRegex(thanksRegexCache, conf.ThanksRegex.String, common.MaxTriggerRegexProgramSize); custom != nil {
 				usedRegex = custom
 			}
 		}
