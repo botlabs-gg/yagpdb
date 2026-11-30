@@ -540,13 +540,17 @@ func (c *Context) executeParsed() (string, error) {
 
 	started := time.Now()
 
-	//log only if execution takes longer than 5 seconds
-	timer := time.AfterFunc(5*time.Second, func() {
-		logger.WithFields(logrus.Fields{
-			"guild_id":      c.GS.ID,
-			"executed_from": c.ExecutedFrom,
-			"cc_id":         c.Data["CCID"],
-		}).Warn("Template execution is taking longer than 5 seconds")
+	// log only if execution takes longer than 10 seconds. The fields are copied first, the timer runs on its own
+	// goroutine and c.Data is written while the template executes, a concurrent map access is a fatal error.
+	slowFields := logrus.Fields{
+		"executed_from": c.ExecutedFrom,
+		"cc_id":         c.Data["CCID"],
+	}
+	if c.GS != nil {
+		slowFields["guild_id"] = c.GS.ID
+	}
+	timer := time.AfterFunc(10*time.Second, func() {
+		logger.WithFields(slowFields).Warn("Template execution is taking longer than 10 seconds")
 	})
 
 	var err error

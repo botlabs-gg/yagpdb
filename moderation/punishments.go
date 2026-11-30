@@ -115,6 +115,9 @@ func punish(config *Config, p Punishment, guildID int64, channel *dstate.Channel
 	}
 
 	gs := bot.State.GetGuild(guildID)
+	if gs == nil {
+		return bot.ErrGuildNotFound
+	}
 
 	hasPerms, err := bot.BotHasPermissionGS(gs, channelID, requiredPerms)
 	if err != nil {

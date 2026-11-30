@@ -436,8 +436,11 @@ func SendStreamingAnnouncement(config *Config, guild *dstate.GuildSet, ms *dstat
 
 	// unknown channel, disable announcements
 	if !foundChannel {
-		config.AnnounceChannel = 0
-		config.Save(guild.ID)
+		// config is shared through the cache, so the change is saved from a copy and the cached one dropped
+		updated := *config
+		updated.AnnounceChannel = 0
+		updated.Save(guild.ID)
+		cachedConfig.Delete(guild.ID)
 
 		logger.WithField("guild", guild.ID).WithField("channel", config.AnnounceChannel).Warn("Channel not found in state, not sending streaming announcement")
 		return

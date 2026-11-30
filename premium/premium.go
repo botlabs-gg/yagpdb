@@ -300,8 +300,10 @@ func tierFlags(tier PremiumTier) []string {
 	return nil
 }
 
+// registered once at startup, registering on every call writes the global options map from many goroutines
+var confSendPatreonPremiumDM = config.RegisterOption("yagpdb.premium.send_patreon_dm", "Send DMs to users when they receive premium slots", false)
+
 func SendPremiumDM(userID int64, source PremiumSourceType, numSlots int) {
-	confSendPatreonPremiumDM := config.RegisterOption("yagpdb.premium.send_patreon_dm", "Send DMs to users when they receive premium slots", false)
 	if !confSendPatreonPremiumDM.GetBool() && source == PremiumSourceTypePatreon {
 		return
 	}

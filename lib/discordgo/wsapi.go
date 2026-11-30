@@ -19,6 +19,7 @@ type wsWriter struct {
 	incoming           chan outgoingEvent
 	sendCloseQueue     chan []byte
 	readyRecv          chan bool
+	done               chan struct{}
 	waitingForIdentify bool
 	queuedEvents       []*outgoingEvent
 
@@ -35,10 +36,14 @@ func newWSWriter(conn net.Conn, session *Session, closer chan any) *wsWriter {
 		incoming:       make(chan outgoingEvent, 10),
 		sendCloseQueue: make(chan []byte),
 		readyRecv:      make(chan bool),
+		done:           make(chan struct{}),
 	}
 }
 
 func (w *wsWriter) Run() {
+	// lets senders on unbuffered channels like readyRecv stop waiting once the writer is gone
+	defer close(w.done)
+
 	w.sendRatelimiter = make(chan bool)
 	go w.runSendRatelimiter()
 

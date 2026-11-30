@@ -65,14 +65,14 @@ func (c *Conn) Listen() {
 	for {
 
 		// Read the event id
-		_, err = c.netConn.Read(idBuf)
+		_, err = io.ReadFull(c.netConn, idBuf)
 		if err != nil {
 			c.Log(LogError, err, "failed reading event id")
 			return
 		}
 
 		// Read the body length
-		_, err = c.netConn.Read(lenBuf)
+		_, err = io.ReadFull(c.netConn, lenBuf)
 		if err != nil {
 			c.Log(LogError, err, "failed reading event length")
 			return

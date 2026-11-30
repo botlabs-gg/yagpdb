@@ -290,6 +290,7 @@ func compressGuildMessageStats(t time.Time, guildID int64, mergeWith []*Compress
 	if err != nil {
 		return nil, errors.WithStackIf(err)
 	}
+	defer rows.Close()
 
 OUTER:
 	for rows.Next() {

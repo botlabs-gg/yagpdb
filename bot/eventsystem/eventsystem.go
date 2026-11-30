@@ -489,6 +489,14 @@ func eventWorker(ch chan *EventData) {
 }
 
 func handleEvent(evtData *EventData) {
+	// armed before the guild lookup too, this runs on the shard's only event worker
+	defer func() {
+		if err := recover(); err != nil {
+			stack := string(debug.Stack())
+			logrus.WithField(logrus.ErrorKey, err).WithField("evt", evtData.Type.String()).Error("Recovered from panic in event handler\n" + stack)
+		}
+	}()
+
 	// fill in guild state if applicable
 	if guildEvt, ok := evtData.EvtInterface.(discordgo.GuildEvent); ok {
 		id := guildEvt.GetGuildID()
@@ -507,13 +515,6 @@ func handleEvent(evtData *EventData) {
 			}
 		}
 	}
-
-	defer func() {
-		if err := recover(); err != nil {
-			stack := string(debug.Stack())
-			logrus.WithField(logrus.ErrorKey, err).WithField("evt", evtData.Type.String()).Error("Recovered from panic in event handler\n" + stack)
-		}
-	}()
 
 	EmitEvent(evtData, EventAllPre)
 	EmitEvent(evtData, evtData.Type)

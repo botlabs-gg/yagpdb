@@ -182,7 +182,7 @@ func recalculateDiscordSlotsForUser(userID int64, entitlements []*discordgo.Enti
 func handleEntitlementCreate(evt *pubsub.Event) {
 	entitlement := evt.Data.(*discordgo.EntitlementCreate)
 	logger.Infof("EntitlementCreate Event Recieved for User %d and SKUID %d", entitlement.UserID, entitlement.SKUID)
-	ActiveDiscordPremiumPoller.activeEntitlements = append(ActiveDiscordPremiumPoller.activeEntitlements, entitlement.Entitlement)
+	ActiveDiscordPremiumPoller.addEntitlement(entitlement.Entitlement)
 	recalculateDiscordSlotsForUser(entitlement.UserID, nil)
 }
 

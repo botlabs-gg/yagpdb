@@ -114,13 +114,17 @@ func (m *batchMemberJobManager) SearchByUsername(guildID int64, query string) ([
 		return nil, ErrGuildNotFound
 	}
 
-	retCh := make(chan []*discordgo.Member)
+	// buffered so a chunk arriving after the wait timed out doesn't block its goroutine forever
+	retCh := make(chan []*discordgo.Member, 1)
 
 	job := &batchMemberJob{
 		CreatedAt: time.Now(),
 		GuildID:   guildID,
 		F: func(guildID int64, members []*discordgo.Member) {
-			retCh <- members
+			select {
+			case retCh <- members:
+			default:
+			}
 		},
 		lastHandledEvt: time.Now(),
 		nonce:          strconv.Itoa(GenNonce()),

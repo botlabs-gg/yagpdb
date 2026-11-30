@@ -2,6 +2,7 @@ package discordpremiumsource
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,6 +43,8 @@ func (p *DiscordPremiumPoller) Run() {
 }
 
 func (p *DiscordPremiumPoller) IsLastFetchSuccess() bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	if len(p.activeEntitlements) < 1 {
 		return false
 	}
@@ -95,6 +98,13 @@ func (p *DiscordPremiumPoller) Poll() {
 	p.isLastFetchSuccess = true
 	p.lastSuccesfulFetchAt = time.Now()
 	p.activeEntitlements = allEntitlements
+	p.mu.Unlock()
+}
+
+// addEntitlement copies the slice on append, readers may still hold the old one from GetEntitlements
+func (p *DiscordPremiumPoller) addEntitlement(e *discordgo.Entitlement) {
+	p.mu.Lock()
+	p.activeEntitlements = append(slices.Clip(p.activeEntitlements), e)
 	p.mu.Unlock()
 }
 

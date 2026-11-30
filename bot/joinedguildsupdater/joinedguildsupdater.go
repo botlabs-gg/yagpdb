@@ -63,7 +63,7 @@ func (u *updater) run() {
 			for _, pv := range u.processing {
 				for _, wv := range u.waiting {
 					if wv.GuildID == pv.GuildID {
-						wv.MemberCountMod += wv.MemberCountMod
+						wv.MemberCountMod += pv.MemberCountMod
 						continue OUTER
 					}
 				}
