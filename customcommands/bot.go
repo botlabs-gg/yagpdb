@@ -318,7 +318,7 @@ var cmdDiagnoseCCTriggers = &commands.YAGCommand{
 		}
 		return &discordgo.MessageSend{
 			Content: out.String(),
-			File:    &discordgo.File{Name: "output.txt", Reader: strings.NewReader(fileOut.String())},
+			File:    &discordgo.File{Name: "output.md", Reader: strings.NewReader(fileOut.String())},
 		}, nil
 	},
 }
@@ -338,7 +338,7 @@ var cmdListCommands = &commands.YAGCommand{
 	ArgSwitches: []*dcmd.ArgDef{
 		{Name: "file", Help: "Send responses in file"},
 		{Name: "color", Help: "Use syntax highlighting (Go)"},
-		{Name: "raw", Help: "Force raw output"},
+		{Name: "raw", Help: "Force raw output, sends the command list as a markdown table file"},
 		{Name: "page", Help: "Page of the command list to show", Type: dcmd.Int},
 	},
 	RunFunc: func(data *dcmd.Data) (any, error) {
@@ -369,10 +369,16 @@ var cmdListCommands = &commands.YAGCommand{
 				header = "No command by that id, trigger or name found, here is a list of them all:"
 			}
 
+			if data.Switches["raw"].Value != nil {
+				return ccListRaw(data, ccs, groupMap, header), nil
+			}
 			return paginatedCCList(data, ccs, groupMap, header), nil
 		}
 
 		if len(foundCCS) > 1 {
+			if data.Switches["raw"].Value != nil {
+				return ccListRaw(data, foundCCS, groupMap, "More than 1 matched command"), nil
+			}
 			return paginatedCCList(data, foundCCS, groupMap, "More than 1 matched command"), nil
 		}
 
@@ -554,6 +560,50 @@ func evalTriggerMessage(data *dcmd.Data) *discordgo.Message {
 		Member:    interaction.Member,
 		Content:   data.Args[0].Str(),
 	}
+}
+
+func ccListRaw(data *dcmd.Data, ccs []*models.CustomCommand, gMap map[int64]string, header string) any {
+	if data.Context().Value(paginatedmessages.CtxKeyNoPagination) != nil {
+		return header + "\n" + TableCommands(ccs, gMap)
+	}
+
+	return &discordgo.MessageSend{
+		Content: header,
+		Files: []*discordgo.File{{
+			Name:   "custom_commands.md",
+			Reader: strings.NewReader(TableCommands(ccs, gMap)),
+		}},
+	}
+}
+
+var tableCellReplacer = strings.NewReplacer("|", "\\|", "\r", " ", "\n", " ")
+
+func TableCommands(ccs []*models.CustomCommand, gMap map[int64]string) string {
+	var out strings.Builder
+	out.WriteString("| ID | Trigger | Type | Name | Group | Disabled | On edit | Public |\n")
+	out.WriteString("|---:|---|---|---|---|---|---|---|\n")
+
+	for _, cc := range ccs {
+		trigger, onEdit := "", ""
+		switch cc.TriggerType {
+		case int(CommandTriggerReaction), int(CommandTriggerInterval), int(CommandTriggerNone):
+		default:
+			trigger = cc.TextTrigger
+			onEdit = strconv.FormatBool(cc.TriggerOnEdit)
+		}
+
+		fmt.Fprintf(&out, "| %d | %s | %s | %s | %s | %t | %s | %t |\n",
+			cc.LocalID,
+			tableCellReplacer.Replace(trigger),
+			CommandTriggerType(cc.TriggerType),
+			tableCellReplacer.Replace(cc.Name.String),
+			tableCellReplacer.Replace(gMap[cc.GroupID.Int64]),
+			cc.Disabled,
+			onEdit,
+			cc.Public)
+	}
+
+	return out.String()
 }
 
 func StringCommands(ccs []*models.CustomCommand, gMap map[int64]string) string {

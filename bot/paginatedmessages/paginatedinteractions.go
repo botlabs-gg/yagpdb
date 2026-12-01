@@ -144,7 +144,9 @@ func (p *PaginatedResponse) Send(data *dcmd.Data) ([]*discordgo.Message, error) 
 	msg := &discordgo.Message{}
 	switch data.TriggerType {
 	case dcmd.TriggerTypeSlashCommands:
-		msg, err = common.BotSession.CreateFollowupMessage(data.SlashCommandTriggerData.Interaction.ApplicationID, data.SlashCommandTriggerData.Interaction.Token, &discordgo.WebhookParams{
+		pm.appID = data.SlashCommandTriggerData.Interaction.ApplicationID
+		pm.token = data.SlashCommandTriggerData.Interaction.Token
+		msg, err = common.BotSession.CreateFollowupMessage(pm.appID, pm.token, &discordgo.WebhookParams{
 			Embeds:     []*discordgo.MessageEmbed{embed},
 			Components: createNavigationButtons(true, nextButtonDisabled),
 		})
@@ -181,6 +183,10 @@ func (p *PaginatedMessage) HandlePageButtonClick(ic *discordgo.InteractionCreate
 	if err != nil {
 		return
 	}
+
+	p.appID = ic.ApplicationID
+	p.token = ic.Token
+	p.tokenFromClick = true
 
 	if pageMod == 0 || (pageMod == -1 && p.CurrentPage <= 1) ||
 		(p.MaxPage > 0 && pageMod == 1 && p.CurrentPage+pageMod > p.MaxPage) {
@@ -223,12 +229,7 @@ func (p *PaginatedMessage) HandlePageButtonClick(ic *discordgo.InteractionCreate
 	newMsg.Footer = p.pageFooter(newPage)
 	newMsg.Timestamp = time.Now().Format(time.RFC3339)
 
-	_, err = common.BotSession.ChannelMessageEditComplex(&discordgo.MessageEdit{
-		Embeds:     []*discordgo.MessageEmbed{newMsg},
-		Components: createNavigationButtons(newPage <= 1, nextButtonDisabled),
-		Channel:    ic.ChannelID,
-		ID:         ic.Message.ID,
-	})
+	err = p.edit(newMsg, createNavigationButtons(newPage <= 1, nextButtonDisabled))
 
 	if err != nil {
 		switch code, _ := common.DiscordError(err); code {
@@ -263,12 +264,9 @@ OUTER:
 		lastMessage.Footer = p.pageFooter(p.CurrentPage)
 		lastMessage.Timestamp = time.Now().Format(time.RFC3339)
 
-		_, err := common.BotSession.ChannelMessageEditComplex(&discordgo.MessageEdit{
-			Embeds:     []*discordgo.MessageEmbed{lastMessage},
-			Components: []discordgo.TopLevelComponent{},
-			Channel:    p.ChannelID,
-			ID:         p.MessageID,
-		})
+		p.mu.Lock()
+		err := p.edit(lastMessage, []discordgo.TopLevelComponent{})
+		p.mu.Unlock()
 
 		if err != nil {
 			switch code, _ := common.DiscordError(err); code {

@@ -73,6 +73,13 @@ type PaginatedMessage struct {
 	// source attribution. Written once before the message goes live.
 	baseFooter *discordgo.MessageEmbedFooter
 
+	// Ephemeral messages can only be edited through an interaction token, so
+	// slash command responses and clicked messages are edited through the
+	// latest one instead of the channel.
+	appID          int64
+	token          string
+	tokenFromClick bool
+
 	stopped        bool
 	stopCh         chan bool
 	lastUpdateTime time.Time
@@ -98,6 +105,31 @@ func (p *PaginatedMessage) pageFooter(page int) *discordgo.MessageEmbedFooter {
 }
 
 type PagerFunc func(p *PaginatedMessage, page int) (*discordgo.MessageEmbed, error)
+
+func (p *PaginatedMessage) edit(embed *discordgo.MessageEmbed, components []discordgo.TopLevelComponent) error {
+	if p.token == "" {
+		_, err := common.BotSession.ChannelMessageEditComplex(&discordgo.MessageEdit{
+			Embeds:     []*discordgo.MessageEmbed{embed},
+			Components: components,
+			Channel:    p.ChannelID,
+			ID:         p.MessageID,
+		})
+		return err
+	}
+
+	params := &discordgo.WebhookParams{
+		Embeds:     []*discordgo.MessageEmbed{embed},
+		Components: components,
+	}
+
+	var err error
+	if p.tokenFromClick {
+		_, err = common.BotSession.EditOriginalInteractionResponse(p.appID, p.token, params)
+	} else {
+		_, err = common.BotSession.EditFollowupMessage(p.appID, p.token, p.MessageID, params)
+	}
+	return err
+}
 
 func (p *PaginatedMessage) Stop() {
 	p.mu.Lock()
