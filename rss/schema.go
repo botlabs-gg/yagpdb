@@ -14,4 +14,10 @@ CREATE TABLE IF NOT EXISTS rss_feed_subscriptions (
 	mention_roles BIGINT[],
 	enabled BOOLEAN NOT NULL DEFAULT TRUE
 );
+`, `
+CREATE TABLE IF NOT EXISTS rss_announcements (
+	guild_id BIGINT PRIMARY KEY,
+	message TEXT NOT NULL,
+	enabled BOOLEAN NOT NULL DEFAULT FALSE
+);
 `}

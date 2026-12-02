@@ -46,9 +46,11 @@
                                 {{template "codemirror_toggle"}}
                                 <textarea class="form-control template-editor" rows="3"
                                     name="announce_message">{{.StreamingConfig.AnnounceMessage}}</textarea>
+                                <button class="btn btn-primary btn-sm mt-2" type="submit" data-template-test data-async-form-alertsonly
+                                    formaction="/manage/{{.ActiveGuild.ID}}/streaming/test">Send test</button>
                                 <p class="help-block">Available template data is {{template "template_helper_user"}},
                                     <code>{{"{{.URL}}"}}</code> (The stream link), <code>{{"{{.Game}}"}}</code> and
-                                    <code>{{"{{.StreamTitle}}"}}</code>.</p>
+                                    <code>{{"{{.StreamTitle}}"}}</code>. Send test posts this message in the announce channel with you as the streamer, using your current stream if you're live.</p>
                             </div>
                             <div class="form-group">
                                 <label>Game Regex</label>

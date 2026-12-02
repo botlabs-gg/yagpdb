@@ -26,6 +26,7 @@ func (p *Plugin) BotInit() {
 	eventsystem.AddHandlerFirst(p, HandleChannelUpdate, eventsystem.EventChannelUpdate)
 
 	pubsub.AddHandler("invalidate_notifications_config_cache", handleInvalidateConfigCache, nil)
+	pubsub.AddHandler(templateTestEvent, handleTemplateTest, TemplateTest{})
 }
 
 var configCache = ccache.New(ccache.Configure().MaxSize(15000))
@@ -98,7 +99,7 @@ func HandleGuildMemberAdd(evtData *eventsystem.EventData) (retry bool, err error
 
 			go analytics.RecordActiveUnit(gs.ID, &Plugin{}, "posted_join_server_msg")
 
-			if sendTemplate(gs, thinCState, config.JoinDMMsg, ms, "join dm", false, templates.ExecutedFromJoin) {
+			if retry, _ := sendTemplate(gs, thinCState, config.JoinDMMsg, ms, "join dm", false, templates.ExecutedFromJoin); retry {
 				return true, nil
 			}
 		}
@@ -113,7 +114,7 @@ func HandleGuildMemberAdd(evtData *eventsystem.EventData) (retry bool, err error
 		go analytics.RecordActiveUnit(gs.ID, &Plugin{}, "posted_join_server_dm")
 
 		chanMsg := config.JoinServerMsgs[rand.Intn(len(config.JoinServerMsgs))]
-		if sendTemplate(gs, channel, chanMsg, ms, "join server msg", config.CensorInvites, templates.ExecutedFromJoin) {
+		if retry, _ := sendTemplate(gs, channel, chanMsg, ms, "join server msg", config.CensorInvites, templates.ExecutedFromJoin); retry {
 			return true, nil
 		}
 	}
@@ -149,7 +150,7 @@ func HandleGuildMemberRemove(evt *eventsystem.EventData) (retry bool, err error)
 
 	go analytics.RecordActiveUnit(gs.ID, &Plugin{}, "posted_leave_server_msg")
 
-	if sendTemplate(gs, channel, chanMsg, ms, "leave", config.CensorInvites, templates.ExecutedFromLeave) {
+	if retry, _ := sendTemplate(gs, channel, chanMsg, ms, "leave", config.CensorInvites, templates.ExecutedFromLeave); retry {
 		return true, nil
 	}
 
@@ -157,7 +158,8 @@ func HandleGuildMemberRemove(evt *eventsystem.EventData) (retry bool, err error)
 }
 
 // sendTemplate parses and executes the provided template, returns wether an error occured that we can retry from (temporary network failures and the like)
-func sendTemplate(gs *dstate.GuildSet, cs *dstate.ChannelState, tmpl string, ms *dstate.MemberState, name string, censorInvites bool, executedFrom templates.ExecutedFromType) bool {
+// and the error the template failed with, if it did
+func sendTemplate(gs *dstate.GuildSet, cs *dstate.ChannelState, tmpl string, ms *dstate.MemberState, name string, censorInvites bool, executedFrom templates.ExecutedFromType) (bool, error) {
 	ctx := templates.NewContext(gs, cs, ms)
 	ctx.CurrentFrame.SendResponseInDM = cs.Type == discordgo.ChannelTypeDM
 	ctx.ExecutedFrom = executedFrom
@@ -192,12 +194,12 @@ func sendTemplate(gs *dstate.GuildSet, cs *dstate.ChannelState, tmpl string, ms 
 	msg, err := ctx.Execute(tmpl)
 	if err != nil {
 		logger.WithError(err).WithField("guild", gs.ID).Warnf("Failed parsing/executing %s template", name)
-		return false
+		return false, err
 	}
 
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
-		return false
+		return false, nil
 	}
 
 	var m *discordgo.Message
@@ -241,7 +243,7 @@ func sendTemplate(gs *dstate.GuildSet, cs *dstate.ChannelState, tmpl string, ms 
 		}
 	}
 
-	return bot.CheckDiscordErrRetry(err)
+	return bot.CheckDiscordErrRetry(err), err
 }
 
 func HandleChannelUpdate(evt *eventsystem.EventData) (retry bool, err error) {
@@ -290,4 +292,61 @@ func HandleChannelUpdate(evt *eventsystem.EventData) (retry bool, err error) {
 	}()
 
 	return false, nil
+}
+
+const templateTestEvent = "notifications_template_test"
+
+const (
+	TestJoinServer = "join"
+	TestJoinDM     = "joindm"
+	TestLeave      = "leave"
+)
+
+// TemplateTest runs a join or leave message from the control panel with the member who asked for it
+type TemplateTest struct {
+	Kind          string `json:"kind"`
+	Source        string `json:"source"`
+	ChannelID     int64  `json:"channel_id"`
+	UserID        int64  `json:"user_id"`
+	CensorInvites bool   `json:"censor_invites"`
+}
+
+func handleTemplateTest(evt *pubsub.Event) {
+	test := evt.Data.(*TemplateTest)
+
+	gs := bot.State.GetGuild(evt.TargetGuildInt)
+	if gs == nil {
+		return
+	}
+
+	ms, err := bot.GetMember(gs.ID, test.UserID)
+	if err != nil {
+		logger.WithError(err).WithField("guild", gs.ID).Warn("Failed fetching member for a join/leave message test")
+		return
+	}
+
+	var cs *dstate.ChannelState
+	var name string
+	executedFrom := templates.ExecutedFromJoin
+	switch test.Kind {
+	case TestJoinServer:
+		cs, name = gs.GetChannel(test.ChannelID), "join message"
+	case TestLeave:
+		cs, name, executedFrom = gs.GetChannel(test.ChannelID), "leave message", templates.ExecutedFromLeave
+	case TestJoinDM:
+		dm, err := common.BotSession.UserChannelCreate(test.UserID)
+		if err != nil {
+			logger.WithError(err).WithField("user", test.UserID).Warn("Failed opening DM for a join DM test")
+			return
+		}
+		cs = &dstate.ChannelState{ID: dm.ID, Name: ms.User.Username, Type: discordgo.ChannelTypeDM, GuildID: gs.ID}
+		name = "join DM"
+	}
+	if cs == nil {
+		return
+	}
+
+	if _, execErr := sendTemplate(gs, cs, test.Source, ms, name, test.CensorInvites, executedFrom); execErr != nil {
+		templates.SendTestFailure(cs.ID, name, execErr)
+	}
 }

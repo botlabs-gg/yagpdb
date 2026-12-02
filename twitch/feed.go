@@ -218,27 +218,32 @@ func (p *Plugin) notifySubscribers(twitchUserID string, stream helix.Stream, isL
 		}
 
 		if needsVOD {
-			// Fetch videos
-			resp, err := p.HelixClient.GetVideos(&helix.VideosParams{
-				UserID: twitchUserID,
-				Type:   "archive",
-				Period: "day",
-				First:  1,
-			})
-			if err == nil && len(resp.Data.Videos) > 0 {
-				// Check if video is recent (created in last 6 hours to be safe)
-				video := resp.Data.Videos[0]
-				created, _ := time.Parse(time.RFC3339, video.CreatedAt)
-				if time.Since(created) < 6*time.Hour {
-					vodUrl = video.URL
-				}
-			}
+			vodUrl = p.recentVODUrl(twitchUserID, 6*time.Hour)
 		}
 	}
 
 	for _, sub := range userSubs {
 		p.sendStreamMessage(sub, stream, isLive, vodUrl)
 	}
+}
+
+// recentVODUrl returns the url of the user's latest archived stream if it was created within maxAge
+func (p *Plugin) recentVODUrl(twitchUserID string, maxAge time.Duration) string {
+	resp, err := p.HelixClient.GetVideos(&helix.VideosParams{
+		UserID: twitchUserID,
+		Type:   "archive",
+		First:  1,
+	})
+	if err != nil || len(resp.Data.Videos) == 0 {
+		return ""
+	}
+
+	video := resp.Data.Videos[0]
+	created, _ := time.Parse(time.RFC3339, video.CreatedAt)
+	if time.Since(created) >= maxAge {
+		return ""
+	}
+	return video.URL
 }
 
 func (p *Plugin) sendStreamMessage(sub *models.TwitchChannelSubscription, stream helix.Stream, isLive bool, vodUrl string) {

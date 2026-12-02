@@ -18,6 +18,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2"
 	seventsmodels "github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2/models"
 	"github.com/botlabs-gg/yagpdb/v2/common/templates"
@@ -46,6 +47,7 @@ func (p *Plugin) BotInit() {
 	scheduledevents2.RegisterHandler("verification_user_verified", int64(0), ScheduledEventMW(p.handleUserVerifiedScheduledEvent))
 	scheduledevents2.RegisterHandler("verification_user_warn", VerificationEventData{}, ScheduledEventMW(p.handleWarnUserVerification))
 	scheduledevents2.RegisterHandler("verification_user_kick", VerificationEventData{}, ScheduledEventMW(p.handleKickUser))
+	pubsub.AddHandler(messageTestEvent, p.handleMessageTest, MessageTest{})
 
 	go gcRecentGuildBansLoop()
 }
@@ -233,7 +235,7 @@ func (p *Plugin) startVerificationProcess(conf *models.VerificationConfig, guild
 		return
 	}
 
-	p.sendVerificationDM(conf, gs, ms, channel, "dm_verification_message", msg, token)
+	p.sendVerificationDM(conf, gs, ms, channel, "dm_verification_message", msg, token, false)
 
 	evt := &VerificationEventData{
 		UserID: target.ID,
@@ -476,13 +478,14 @@ func (p *Plugin) sendWarning(ms *dstate.MemberState, gs *dstate.GuildSet, token 
 	if err != nil {
 		return err
 	}
-	p.sendVerificationDM(conf, gs, ms, channel, "warn message", msg, token)
+	p.sendVerificationDM(conf, gs, ms, channel, "warn message", msg, token, false)
 	return nil
 }
 
 // sendVerificationDM executes the template, falling back to the default dm
 // if it fails, so a broken template cannot keep a user from getting the link.
-func (p *Plugin) sendVerificationDM(conf *models.VerificationConfig, gs *dstate.GuildSet, ms *dstate.MemberState, channel *discordgo.Channel, name, source, token string) {
+// A test reports the failure to the channel instead of falling back.
+func (p *Plugin) sendVerificationDM(conf *models.VerificationConfig, gs *dstate.GuildSet, ms *dstate.MemberState, channel *discordgo.Channel, name, source, token string, isTest bool) {
 	cs := dstate.ChannelStateFromDgo(channel)
 	newContext := func() *templates.Context {
 		tmplCTX := templates.NewContext(gs, &cs, ms)
@@ -493,6 +496,10 @@ func (p *Plugin) sendVerificationDM(conf *models.VerificationConfig, gs *dstate.
 
 	tmplCTX := newContext()
 	out, err := tmplCTX.Execute(source)
+	if err != nil && isTest {
+		templates.SendTestFailure(cs.ID, "verification "+name, err)
+		return
+	}
 	if err != nil && source != DefaultDMMessage && !common.IsDiscordErr(err, discordgo.ErrCodeCannotSendMessagesToThisUser) {
 		logger.WithError(err).WithField("guild", gs.ID).WithField("user", ms.User.ID).Warnf("failed executing verification %s, sending the default", name)
 		p.logAction(gs.ID, conf.LogChannel, &ms.User, fmt.Sprintf("Failed executing the %s template, sent the default verification message instead.\nError: `%v`", name, err), 0xff8228)
@@ -712,4 +719,49 @@ func (p *Plugin) banAlts(ban *discordgo.GuildBanAdd, alts []*discordgo.User) {
 
 		logger.WithError(err).Error("failed retrieving guild ban")
 	}
+}
+
+const messageTestEvent = "verification_message_test"
+
+const (
+	TestDMMessage   = "dm"
+	TestWarnMessage = "warn"
+)
+
+const testVerifyToken = "test"
+
+// MessageTest runs the verification DM or warn message from the control panel in the DMs of the member who asked
+// for it, with a link that doesn't verify anyone
+type MessageTest struct {
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	UserID int64  `json:"user_id"`
+}
+
+func (p *Plugin) handleMessageTest(evt *pubsub.Event) {
+	test := evt.Data.(*MessageTest)
+
+	gs := bot.State.GetGuild(evt.TargetGuildInt)
+	if gs == nil {
+		return
+	}
+
+	ms, err := bot.GetMember(gs.ID, test.UserID)
+	if err != nil {
+		logger.WithError(err).WithField("guild", gs.ID).Warn("Failed fetching member for a verification message test")
+		return
+	}
+
+	channel, err := common.BotSession.UserChannelCreate(test.UserID)
+	if err != nil {
+		logger.WithError(err).WithField("user", test.UserID).Warn("Failed opening DM for a verification message test")
+		return
+	}
+
+	name := "DM message"
+	if test.Kind == TestWarnMessage {
+		name = "warn message"
+	}
+
+	p.sendVerificationDM(&models.VerificationConfig{GuildID: gs.ID}, gs, ms, channel, name, test.Source, testVerifyToken, true)
 }

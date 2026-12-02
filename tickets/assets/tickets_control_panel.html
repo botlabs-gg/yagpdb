@@ -114,6 +114,9 @@
                                 <p>Append any of the following buttons to the ticket opening message?</p>
                                 {{checkbox "AppendButtonsClose" "tickets-append-buttons-close-box" `Append a button to close the ticket` .PluginSettingsAppendButtons.Close}}
                                 {{checkbox "AppendButtonsCloseWithReason" "tickets-append-buttons-close-with-reason-box" `Append a button to close the ticket and provide a reason` .PluginSettingsAppendButtons.CloseWithReason}}
+                                <button class="btn btn-primary btn-sm mt-2" type="submit" data-template-test data-async-form-alertsonly
+                                    formaction="/manage/{{.ActiveGuild.ID}}/tickets/test">Send test</button>
+                                <p class="help-block">Runs the saved message with you as the ticket author and a sample reason. It's sent to the ticket status updates channel instead of opening a real ticket.</p>
                             </div>
                         </div>
                     </div>

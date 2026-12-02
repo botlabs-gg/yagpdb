@@ -224,87 +224,125 @@ func sendPunishDM(config *Config, dmMsg string, action ModlogAction, gs *dstate.
 		}
 	}()
 
-	var appealLink string
-	var extraButtons []discordgo.InteractiveComponent
-	isBan := action.Prefix == MABanned.Prefix
-	if isBan {
-		appealLink = banAppealLinkIfOpen(config, gs.ID)
-		if banAppealDMButtonAvailable(config, gs.ID) {
-			extraButtons = append(extraButtons, banAppealDMButton(gs.ID))
-		}
-	}
+	dm := newPunishDM(config, dmMsg, action, gs, channel, message, author, member, duration, reason, warningID, executedFromCommandTemplate)
 
-	defaultDMMessage := DefaultDMMessage
-	if isBan {
-		defaultDMMessage = DefaultBanDMMessage
-	}
-
-	if dmMsg == "" {
-		dmMsg = defaultDMMessage
-	}
-
-	executeDM := func(source string) (string, error) {
-		ctx := templates.NewContext(gs, channel, member)
-		if executedFromCommandTemplate {
-			ctx.ExecutedFrom = templates.ExecutedFromNestedCommandTemplate
-		} else {
-			ctx.ExecutedFrom = templates.ExecutedFromCommandTemplate
-		}
-		ctx.Data["Reason"] = reason
-		if duration > 0 {
-			ctx.Data["Duration"] = duration
-			ctx.Data["HumanDuration"] = common.HumanizeDuration(common.DurationPrecisionMinutes, duration)
-		} else {
-			ctx.Data["Duration"] = 0
-			ctx.Data["HumanDuration"] = "never"
-		}
-		ctx.Data["Author"] = author
-		ctx.Data["ModAction"] = action
-		ctx.Data["Message"] = message
-		if isBan {
-			ctx.Data["AppealLink"] = appealLink
-		}
-
-		if warningID != -1 {
-			ctx.Data["WarningID"] = warningID
-		}
-
-		if duration < 1 {
-			ctx.Data["HumanDuration"] = "permanently"
-		}
-
-		return ctx.Execute(source)
-	}
-
-	executed, err := executeDM(dmMsg)
+	executed, err := dm.execute(dm.source)
 	if err != nil {
 		logger.WithError(err).WithField("guild", gs.ID).Warn("Failed executing punishment DM")
 		sendFailedDMError(gs.ID, config.ErrorChannel, fmt.Sprintf("Failed executing punishment DM (Action: `%s`), sent the default DM instead.\nError: `%v`", ActionMap[action.Prefix], err))
 
-		executed, err = executeDM(defaultDMMessage)
+		executed, err = dm.execute(dm.defaultSource)
 		if err != nil {
 			logger.WithError(err).WithField("guild", gs.ID).Error("Failed executing default punishment DM")
 			executed = "Failed executing template."
 		}
 	}
 
-	executed = withBanAppealLink(executed, appealLink)
+	dm.deliver(executed)
+}
 
-	if strings.TrimSpace(executed) != "" {
-		msgSend := &discordgo.MessageSend{
-			Embeds: []*discordgo.MessageEmbed{
-				{
-					Description: executed,
-				},
+// punishDM is everything a punishment DM needs, shared by real punishments and tests from the control panel
+type punishDM struct {
+	config                      *Config
+	source                      string
+	defaultSource               string
+	action                      ModlogAction
+	gs                          *dstate.GuildSet
+	channel                     *dstate.ChannelState
+	message                     *discordgo.Message
+	author                      *discordgo.User
+	member                      *dstate.MemberState
+	duration                    time.Duration
+	reason                      string
+	warningID                   int
+	executedFromCommandTemplate bool
+	appealLink                  string
+	extraButtons                []discordgo.InteractiveComponent
+}
+
+func newPunishDM(config *Config, dmMsg string, action ModlogAction, gs *dstate.GuildSet, channel *dstate.ChannelState, message *discordgo.Message, author *discordgo.User, member *dstate.MemberState, duration time.Duration, reason string, warningID int, executedFromCommandTemplate bool) *punishDM {
+	dm := &punishDM{
+		config:                      config,
+		action:                      action,
+		gs:                          gs,
+		channel:                     channel,
+		message:                     message,
+		author:                      author,
+		member:                      member,
+		duration:                    duration,
+		reason:                      reason,
+		warningID:                   warningID,
+		executedFromCommandTemplate: executedFromCommandTemplate,
+		defaultSource:               DefaultDMMessage,
+	}
+
+	if action.Prefix == MABanned.Prefix {
+		dm.defaultSource = DefaultBanDMMessage
+		dm.appealLink = banAppealLinkIfOpen(config, gs.ID)
+		if banAppealDMButtonAvailable(config, gs.ID) {
+			dm.extraButtons = append(dm.extraButtons, banAppealDMButton(gs.ID))
+		}
+	}
+
+	dm.source = dmMsg
+	if dm.source == "" {
+		dm.source = dm.defaultSource
+	}
+	return dm
+}
+
+func (dm *punishDM) execute(source string) (string, error) {
+	ctx := templates.NewContext(dm.gs, dm.channel, dm.member)
+	if dm.executedFromCommandTemplate {
+		ctx.ExecutedFrom = templates.ExecutedFromNestedCommandTemplate
+	} else {
+		ctx.ExecutedFrom = templates.ExecutedFromCommandTemplate
+	}
+	ctx.Data["Reason"] = dm.reason
+	if dm.duration > 0 {
+		ctx.Data["Duration"] = dm.duration
+		ctx.Data["HumanDuration"] = common.HumanizeDuration(common.DurationPrecisionMinutes, dm.duration)
+	} else {
+		ctx.Data["Duration"] = 0
+		ctx.Data["HumanDuration"] = "never"
+	}
+	ctx.Data["Author"] = dm.author
+	ctx.Data["ModAction"] = dm.action
+	ctx.Data["Message"] = dm.message
+	if dm.action.Prefix == MABanned.Prefix {
+		ctx.Data["AppealLink"] = dm.appealLink
+	}
+
+	if dm.warningID != -1 {
+		ctx.Data["WarningID"] = dm.warningID
+	}
+
+	if dm.duration < 1 {
+		ctx.Data["HumanDuration"] = "permanently"
+	}
+
+	return ctx.Execute(source)
+}
+
+func (dm *punishDM) deliver(executed string) {
+	executed = withBanAppealLink(executed, dm.appealLink)
+	if strings.TrimSpace(executed) == "" {
+		return
+	}
+
+	msgSend := &discordgo.MessageSend{
+		Embeds: []*discordgo.MessageEmbed{
+			{
+				Description: executed,
 			},
-			Components: bot.DMComponents(gs.ID, nil, 0, extraButtons...),
-		}
+		},
+		Components: bot.DMComponents(dm.gs.ID, nil, 0, dm.extraButtons...),
+	}
 
-		err = bot.SendDMComplexMessage(member.User.ID, msgSend)
-		if err != nil {
-			logger.WithError(err).Error("failed sending punish DM")
-			sendFailedDMError(gs.ID, config.ErrorChannel, fmt.Sprintf("Failed executing punishment DM (Action: `%s`).\nError: `%v`", ActionMap[action.Prefix], err))
-		}
+	err := bot.SendDMComplexMessage(dm.member.User.ID, msgSend)
+	if err != nil {
+		logger.WithError(err).Error("failed sending punish DM")
+		sendFailedDMError(dm.gs.ID, dm.config.ErrorChannel, fmt.Sprintf("Failed executing punishment DM (Action: `%s`).\nError: `%v`", ActionMap[dm.action.Prefix], err))
 	}
 }
 

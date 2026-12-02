@@ -10,12 +10,16 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/analytics"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
+	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/verification/models"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"github.com/botlabs-gg/yagpdb/v2/web/discorddata"
@@ -62,6 +66,9 @@ func (p *Plugin) InitWeb() {
 	web.CPMux.Handle(pat.Get("/verification/"), web.RequireBotMemberMW(getHandler))
 
 	web.CPMux.Handle(pat.Post("/verification"), postHandler)
+	for _, kind := range []string{TestDMMessage, TestWarnMessage} {
+		web.CPMux.Handle(pat.Post("/verification/test/"+kind), web.RequireBotMemberMW(web.ControllerPostHandler(p.handleMessageTestPost(kind), getHandler, FormData{})))
+	}
 
 	previewHandler := web.ControllerHandler(p.handlePreviewVerifyPage, "verification_verify_page")
 	web.CPMux.Handle(pat.Get("/verification/preview"), previewHandler)
@@ -75,6 +82,40 @@ func (p *Plugin) InitWeb() {
 	// The long form is in dms sent before the short one existed.
 	web.ServerPublicMux.Handle(pat.Get("/verify/:user_id/:token"), getVerifyPageHandler)
 	web.ServerPublicMux.Handle(pat.Post("/verify/:user_id/:token"), postVerifyPageHandler)
+}
+
+func (p *Plugin) handleMessageTestPost(kind string) web.ControllerHandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+		ctx := r.Context()
+		activeGuild, templateData := web.GetBaseCPContextData(ctx)
+		form := ctx.Value(common.ContextKeyParsedForm).(*FormData)
+
+		user, ok := ctx.Value(common.ContextKeyUser).(*discordgo.User)
+		if !ok {
+			return templateData, nil
+		}
+
+		source := form.DMMessage
+		if kind == TestWarnMessage {
+			source = form.WarnMessage
+			if strings.TrimSpace(source) == "" {
+				return templateData.AddAlerts(web.ErrorAlert("Write a warning message to test first")), nil
+			}
+		} else if strings.TrimSpace(source) == "" {
+			source = DefaultDMMessage
+		}
+
+		if ok, err := templates.ClaimTestSlot(activeGuild.ID, "verification"); err != nil || !ok {
+			return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds))), err
+		}
+
+		err := pubsub.Publish(messageTestEvent, activeGuild.ID, &MessageTest{Kind: kind, Source: source, UserID: user.ID})
+		if err != nil {
+			return templateData.AddAlerts(web.ErrorAlert("Failed sending the test, try again")), err
+		}
+
+		return templateData.AddAlerts(web.SucessAlert(templates.TestSentToDMsMessage)), nil
+	}
 }
 
 // VerifyPageURL is the link a user follows to verify. The token alone

@@ -4,7 +4,9 @@
 package models
 
 var TableNames = struct {
+	RSSAnnouncements     string
 	RSSFeedSubscriptions string
 }{
+	RSSAnnouncements:     "rss_announcements",
 	RSSFeedSubscriptions: "rss_feed_subscriptions",
 }

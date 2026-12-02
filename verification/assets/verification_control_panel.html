@@ -51,10 +51,13 @@
                                 <label>Verification DM message (empty for default)</label>
                                 <textarea rows="5" class="form-control template-editor" name="DMMessage"
                                     placeholder="">{{or .PluginSettings.DMMessage ""}}</textarea>
+                                <button class="btn btn-primary btn-sm mt-2" type="submit" data-template-test data-async-form-alertsonly
+                                    formaction="/manage/{{.ActiveGuild.ID}}/verification/test/dm">Send test to your DMs</button>
                                 <p class="help-block">
                                     Available template data:<br />
                                     {{template "template_helper_user"}} - The user being notified<br />
-                                    <code>{{"{{.Link}}"}} - The link they have to visit to verify</code>
+                                    <code>{{"{{.Link}}"}} - The link they have to visit to verify</code><br />
+                                    Send test runs the saved message with you as the user and a link that doesn't verify anyone.
                                 </p>
                             </div>
 
@@ -84,10 +87,13 @@
                                 <label>Notification/Warning message</label>
                                 <textarea rows="5" class="form-control template-editor" name="WarnMessage"
                                     placeholder="">{{or .PluginSettings.WarnMessage ""}}</textarea>
+                                <button class="btn btn-primary btn-sm mt-2" type="submit" data-template-test data-async-form-alertsonly
+                                    formaction="/manage/{{.ActiveGuild.ID}}/verification/test/warn">Send test to your DMs</button>
                                 <p class="help-block">
                                     Available template data:<br />
                                     {{template "template_helper_user"}} - The user being notified<br />
-                                    <code>{{"{{.Link}}"}} - The link they have to visit to verify</code>
+                                    <code>{{"{{.Link}}"}} - The link they have to visit to verify</code><br />
+                                    Send test runs the saved message with you as the user and a link that doesn't verify anyone.
                                 </p>
                             </div>
 

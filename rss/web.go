@@ -6,17 +6,20 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/premium"
 	"github.com/botlabs-gg/yagpdb/v2/rss/models"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"github.com/mediocregopher/radix/v3"
+	"github.com/mmcdole/gofeed"
 	"github.com/volatiletech/sqlboiler/v4/boil"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"goji.io"
@@ -26,10 +29,13 @@ import (
 //go:embed assets/rss.html
 var PageHTML string
 var (
-	panelLogKeyAddedFeed   = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_added_feed", FormatString: "Added RSS feed: %s"})
-	panelLogKeyUpdatedFeed = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_updated_feed", FormatString: "Updated RSS feed: %s"})
-	panelLogKeyRemovedFeed = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_removed_feed", FormatString: "Removed RSS feed: %s"})
+	panelLogKeyAddedFeed    = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_added_feed", FormatString: "Added RSS feed: %s"})
+	panelLogKeyUpdatedFeed  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_updated_feed", FormatString: "Updated RSS feed: %s"})
+	panelLogKeyRemovedFeed  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_removed_feed", FormatString: "Removed RSS feed: %s"})
+	panelLogKeyAnnouncement = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_announcement", FormatString: "Updated RSS Announcement"})
 )
+
+const testPostCount = 3
 
 const (
 	GuildMaxRSSFeedsFree    = 2
@@ -65,6 +71,8 @@ func (p *Plugin) InitWeb() {
 	addHandler := web.ControllerPostHandler(p.HandleNew, mainGetHandler, RSSFeedForm{})
 	rssMux.Handle(pat.Post(""), addHandler)
 	rssMux.Handle(pat.Post("/"), addHandler)
+	rssMux.Handle(pat.Post("/announcement"), web.ControllerPostHandler(p.HandleAnnouncement, mainGetHandler, RSSAnnouncementForm{}))
+	rssMux.Handle(pat.Post("/announcement/test"), web.ControllerPostHandler(p.HandleAnnouncementTest, mainGetHandler, RSSAnnouncementTestForm{}))
 	rssMux.Handle(pat.Post("/:item/delete"), web.ControllerPostHandler(BaseEditHandler(p.HandleRemove), mainGetHandler, nil))
 	rssMux.Handle(pat.Post("/:item/update"), web.ControllerPostHandler(BaseEditHandler(p.HandleEdit), mainGetHandler, RSSFeedForm{}))
 }
@@ -75,6 +83,16 @@ type RSSFeedForm struct {
 	MentionEveryone bool
 	MentionRoles    []int64
 	Enabled         bool
+}
+
+type RSSAnnouncementForm struct {
+	Message string `valid:"template,5000"`
+	Enabled bool
+}
+
+type RSSAnnouncementTestForm struct {
+	Message  string `valid:"template,5000"`
+	TestFeed int
 }
 
 func (p *Plugin) HandleRSS(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
@@ -99,7 +117,17 @@ func (p *Plugin) HandleRSS(w http.ResponseWriter, r *http.Request) (web.Template
 		})
 	}
 
+	announcement, err := models.FindRSSAnnouncementG(ctx, activeGuild.ID)
+	if err != nil {
+		announcement = &models.RSSAnnouncement{
+			GuildID: activeGuild.ID,
+			Message: DefaultAnnouncementMessage,
+		}
+	}
+
+	templateData["Announcement"] = announcement
 	templateData["FeedItems"] = feedItems
+	templateData["PostsPerMessage"] = itemsPerMessage
 	templateData["FreeLimit"] = GuildMaxRSSFeedsFree
 	templateData["PremiumLimit"] = GuildMaxRSSFeedsPremium
 	templateData["VisibleURL"] = "/manage/" + discordgo.StrID(activeGuild.ID) + "/rss"
@@ -306,6 +334,89 @@ func (p *Plugin) HandleRemove(w http.ResponseWriter, r *http.Request) (web.Templ
 
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyRemovedFeed, &cplogs.Param{Type: cplogs.ParamTypeString, Value: sub.FeedURL}))
 	return templateData, nil
+}
+
+func (p *Plugin) HandleAnnouncement(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+	ctx := r.Context()
+	activeGuild, templateData := web.GetBaseCPContextData(ctx)
+
+	if !premium.ContextPremium(ctx) {
+		return templateData.AddAlerts(web.ErrorAlert("Custom RSS announcements are a premium feature")), nil
+	}
+
+	form := ctx.Value(common.ContextKeyParsedForm).(*RSSAnnouncementForm)
+	announcement := &models.RSSAnnouncement{
+		GuildID: activeGuild.ID,
+		Message: form.Message,
+		Enabled: form.Enabled,
+	}
+
+	err := announcement.UpsertG(ctx, true, []string{"guild_id"}, boil.Whitelist("message", "enabled"), boil.Infer())
+	if err != nil {
+		return templateData, err
+	}
+
+	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyAnnouncement))
+	return templateData, nil
+}
+
+func (p *Plugin) HandleAnnouncementTest(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+	ctx := r.Context()
+	activeGuild, templateData := web.GetBaseCPContextData(ctx)
+
+	if !premium.ContextPremium(ctx) {
+		return templateData.AddAlerts(web.ErrorAlert("Custom RSS announcements are a premium feature")), nil
+	}
+
+	form := ctx.Value(common.ContextKeyParsedForm).(*RSSAnnouncementTestForm)
+	sub, err := models.FindRSSFeedSubscriptionG(ctx, form.TestFeed)
+	if err != nil || sub.GuildID != activeGuild.ID {
+		return templateData.AddAlerts(web.ErrorAlert("Pick one of your feeds to test with")), nil
+	}
+	if msg, err := templates.TestChannelError(activeGuild, sub.ChannelID); err != nil || msg != "" {
+		return templateData.AddAlerts(web.ErrorAlert(msg)), err
+	}
+	if ok, err := templates.ClaimTestSlot(activeGuild.ID, "rss"); err != nil || !ok {
+		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds))), err
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, feedFetchDeadline)
+	defer cancel()
+
+	res, err := fetchFeed(fetchCtx, strings.TrimSpace(sub.FeedURL), nil)
+	if err != nil {
+		return templateData.AddAlerts(web.ErrorAlert("Couldn't read the feed to test with: " + publicFeedError(err))), nil
+	}
+
+	items := latestItems(res.Feed, testPostCount)
+	if len(items) == 0 {
+		return templateData.AddAlerts(web.ErrorAlert("That feed has no posts to test with")), nil
+	}
+
+	announcement := newCustomAnnouncement(sub, res.Feed, items)
+	announcement.IsTest = true
+	announcement.Message = form.Message
+	if err := publishCustomAnnouncement(announcement); err != nil {
+		return templateData.AddAlerts(web.ErrorAlert("Failed sending the test, try again")), err
+	}
+
+	return templateData.AddAlerts(web.SucessAlert(templates.TestSentMessage(activeGuild, sub.ChannelID))), nil
+}
+
+// latestItems returns up to n of the feed's newest postable items, oldest first
+func latestItems(feed *gofeed.Feed, n int) []*feedItem {
+	items := make([]*feedItem, 0, n)
+	for _, item := range feed.Items {
+		if len(items) == n {
+			break
+		}
+		if isPostableLink(item.Link) {
+			items = append(items, &feedItem{Item: item, PublishedAt: publishedAt(item)})
+		}
+	}
+
+	slices.Reverse(items)
+	return items
 }
 
 func (p *Plugin) LoadServerHomeWidget(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {

@@ -8,7 +8,7 @@ host = "localhost"
 user="yagpdb"
 pass="ihateducks"
 sslmode = "disable"
-whitelist = ["rss_feed_subscriptions"]
+whitelist = ["rss_feed_subscriptions", "rss_announcements"]
 
 [auto-columns]
 created = "created_at"

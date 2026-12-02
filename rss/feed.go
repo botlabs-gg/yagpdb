@@ -492,13 +492,30 @@ func cleanupOldItems(feedID int) error {
 func (p *Plugin) processFeed(sub *models.RSSFeedSubscription, feed *gofeed.Feed, items []*feedItem) {
 	posted := 0
 
+	announcement, err := enabledAnnouncement(sub.GuildID)
+	if err != nil {
+		logger.WithError(err).WithField("guild_id", sub.GuildID).Error("Failed loading custom RSS announcement, posting the default message")
+	}
+
 	for i := 0; i < len(items); i += itemsPerMessage {
 		batch := items[i:min(i+itemsPerMessage, len(items))]
 
-		container, claimed := buildFeedContainer(sub, feed, batch)
+		claimedItems, claimed := claimItems(sub, batch)
 		if len(claimed) == 0 {
 			continue
 		}
+
+		if announcement != nil {
+			if err := publishCustomAnnouncement(newCustomAnnouncement(sub, feed, claimedItems)); err != nil {
+				logger.WithError(err).WithField("feed_id", sub.ID).Error("Failed publishing custom RSS announcement")
+				releaseItems(sub.ID, claimed)
+				continue
+			}
+			posted += len(claimed)
+			continue
+		}
+
+		container := renderFeedContainer(sub, feed, claimedItems)
 
 		parseMentions := []discordgo.AllowedMentionType{}
 		if sub.MentionEveryone {
@@ -545,9 +562,9 @@ func (p *Plugin) processFeed(sub *models.RSSFeedSubscription, feed *gofeed.Feed,
 	}
 }
 
-// buildFeedContainer claims a batch of items for this subscription and renders the ones it claimed, items
-// already claimed by an earlier poll are skipped
-func buildFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, batch []*feedItem) (discordgo.Container, []string) {
+// claimItems claims a batch of items for this subscription and returns the ones it claimed with their links,
+// items already claimed by an earlier poll are skipped
+func claimItems(sub *models.RSSFeedSubscription, batch []*feedItem) ([]*feedItem, []string) {
 	claimedItems := make([]*feedItem, 0, len(batch))
 	claimed := make([]string, 0, len(batch))
 	for _, item := range batch {
@@ -564,7 +581,7 @@ func buildFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, batc
 		claimed = append(claimed, item.Link)
 	}
 
-	return renderFeedContainer(sub, feed, claimedItems), claimed
+	return claimedItems, claimed
 }
 
 // renderFeedContainer shows the feed's name and any mentions on top, then one block per item
@@ -588,15 +605,7 @@ func renderFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, ite
 }
 
 func subscriptionMentions(sub *models.RSSFeedSubscription) string {
-	if sub.MentionEveryone {
-		return "@everyone"
-	}
-
-	mentions := make([]string, 0, len(sub.MentionRoles))
-	for _, roleID := range sub.MentionRoles {
-		mentions = append(mentions, "<@&"+discordgo.StrID(roleID)+">")
-	}
-	return strings.Join(mentions, " ")
+	return feeds.Mentions(sub.MentionEveryone, sub.MentionRoles)
 }
 
 // feedSourceLine names the feed, linked to its site when it has one
@@ -792,6 +801,11 @@ func (p *Plugin) PluginInfo() *common.PluginInfo {
 func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	logger.WithField("guild_id", guildID).Infof("Enforcing free RSS feed limits after premium removal")
 	ctx := context.Background()
+
+	_, err := models.RSSAnnouncements(models.RSSAnnouncementWhere.GuildID.EQ(guildID)).UpdateAllG(ctx, models.M{"enabled": false})
+	if err != nil {
+		logger.WithError(err).WithField("guild_id", guildID).Error("failed disabling custom RSS announcement after premium removal")
+	}
 
 	toDisable, err := models.RSSFeedSubscriptions(
 		models.RSSFeedSubscriptionWhere.GuildID.EQ(guildID),
