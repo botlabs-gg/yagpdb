@@ -29,6 +29,7 @@ var perks = []*Perk{
 	{"Bulk Role Assignment", "Add or remove roles for many members in one go.", "fas fa-users-cog", "/bulkrole", "bulkrole"},
 	{"Custom Thanks Regex", "Define how reputation's thanks detection matches messages.", "fas fa-heart", "/reputation", "reputation"},
 	{"Custom Twitch Announcements", "Replace the default go-live message with your own.", "fab fa-twitch", "/twitch", "twitch"},
+	{"Custom RSS Announcements", "Design your own message for new posts in every RSS feed.", "fas fa-rss", "/rss", "rss"},
 	{"Retroactive Autorole Scan", "Apply your autorole to existing members, not just new joins.", "fas fa-user-plus", "/autorole", "autorole"},
 	{"Threaded Tickets", "Use private threads instead of new channels for tickets.", "fas fa-comments", "/tickets", "tickets"},
 	{"Appeal Ban Button", "Let banned users appeal straight from their ban DM.", "fas fa-gavel", "/moderation", "moderation"},
