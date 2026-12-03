@@ -342,6 +342,7 @@ function initPlugins(partial) {
 	yagInitMultiSelect(selectorPrefix)
 	yagInitAutosize(selectorPrefix);
 	yagInitUnsavedForms(selectorPrefix)
+	yagInitTestForms(selectorPrefix)
 
 	$(selectorPrefix + '.modal-basic').magnificPopup({
 		type: 'inline',
@@ -511,6 +512,10 @@ function formSubmissionEvents() {
 		}
 
 		var submitter = event.originalEvent && event.originalEvent.submitter;
+		// pressing enter submits as the first submit button, which may be a test button, but this is a save
+		if (submitter && $(submitter).attr("data-template-test") !== undefined) {
+			submitter = undefined;
+		}
 		submitForm($(event.target), action, false, submitter);
 	});
 
@@ -566,14 +571,56 @@ function formSubmissionEvents() {
 		}
 
 		event.preventDefault();
+		if (target.attr("data-template-test") !== undefined && hasUnsavedTestSettings(parentForm[0])) {
+			if (confirm("You have unsaved changes, save them and send the test?")) {
+				saveThenTest(parentForm, target.attr("formaction"), alertsOnly, target[0]);
+			}
+			return;
+		}
 		submitForm(parentForm, target.attr("formaction"), alertsOnly, target[0]);
 
 	});
 }
 
+// Test only fields like which feed to test with are marked data-test-option and don't count as settings
+function testSettingsSignature(form) {
+	return $(form.elements).not("[data-test-option]").serialize();
+}
+
+function yagInitTestForms(selectorPrefix) {
+	$(selectorPrefix + "[data-template-test]").each(function (i, button) {
+		if (button.form) button.form._yagTestBaseline = testSettingsSignature(button.form);
+	});
+}
+
+function hasUnsavedTestSettings(form) {
+	return form._yagTestBaseline !== undefined && testSettingsSignature(form) !== form._yagTestBaseline;
+}
+
+function saveThenTest(form, testURL, alertsOnly, button) {
+	var action = form.attr("action") || window.location.pathname;
+	lastAlertsHadError = false;
+	navigate(action, "POST", serializeForm(form), false, true, true, function (success) {
+		if (!success || lastAlertsHadError) return;
+		markFormClean(form[0]);
+		form[0]._yagTestBaseline = testSettingsSignature(form[0]);
+		submitForm(form, testURL, alertsOnly, button);
+	});
+}
+
 function submitForm(form, url, alertsOnly, button) {
 	var serialized = serializeForm(form);
+	lastAlertsHadError = false;
 	var saveFeedback = prepareSaveFeedback(form, button);
+
+	// a template test sends the editor's content without saving it, so the form stays unsaved
+	var isTest = button !== undefined && $(button).attr("data-template-test") !== undefined;
+	if (isTest) {
+		var entry = $(button).closest(".entry");
+		if (entry.length > 0) {
+			serialized += "&TestIndex=" + entry.parent().children(".entry").index(entry);
+		}
+	}
 
 	if (!alertsOnly) {
 		alertsOnly = form.attr("data-async-form-alertsonly") !== undefined;
@@ -590,7 +637,10 @@ function submitForm(form, url, alertsOnly, button) {
 	}
 
 	navigate(url, "POST", serialized, false, true, alertsOnly, function (success) {
-		markFormClean($(form)[0])
+		if (!isTest) {
+			markFormClean($(form)[0])
+			if (success && !lastAlertsHadError) $(form)[0]._yagTestBaseline = testSettingsSignature($(form)[0]);
+		}
 		if (currentTab) {
 			$(".tabs a[href='" + currentTab + "']").tab("show");
 		}
@@ -634,7 +684,9 @@ function flashSaveResult(button, ok) {
 	var iconOnly = $button.text().trim() === "";
 	var original = $button.html();
 	var icon = ok ? "fa-check" : "fa-times";
-	$button.data("save-flash", true).html('<i class="fas ' + icon + '"></i>' + (iconOnly ? "" : (ok ? " Saved" : " Not saved")));
+	var isTest = $button.attr("data-template-test") !== undefined;
+	var label = ok ? (isTest ? " Sent" : " Saved") : (isTest ? " Not sent" : " Not saved");
+	$button.data("save-flash", true).html('<i class="fas ' + icon + '"></i>' + (iconOnly ? "" : label));
 	setTimeout(function () {
 		$button.html(original).removeData("save-flash");
 	}, 1500);

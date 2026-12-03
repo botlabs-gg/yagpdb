@@ -52,6 +52,10 @@
                                 <div class="entry input-group input-group-sm">
                                     <textarea rows="5" class="form-control template-editor" name="join_server_msgs" oninput="onCCChanged(this)">{{.}}</textarea>
                                     <span class="input-group-append">
+                                        <button class="btn btn-primary btn-circle" type="submit" title="Send a test of this message" aria-label="Send a test of this message"
+                                            data-template-test data-async-form-alertsonly formaction="/manage/{{$.ActiveGuild.ID}}/notifications/general/test/join">
+                                            <i class="fas fa-paper-plane"></i>
+                                        </button>
                                         <button class="btn btn-success btn-add btn-circle" type="button">
                                             <i class="fas fa-plus"></i>
                                         </button>
@@ -61,6 +65,10 @@
                                 <div class="entry input-group input-group-sm">
                                     <textarea rows="5" class="form-control template-editor" name="join_server_msgs" oninput="onCCChanged(this)"></textarea>
                                     <span class="input-group-append">
+                                        <button class="btn btn-primary btn-circle" type="submit" title="Send a test of this message" aria-label="Send a test of this message"
+                                            data-template-test data-async-form-alertsonly formaction="/manage/{{$.ActiveGuild.ID}}/notifications/general/test/join">
+                                            <i class="fas fa-paper-plane"></i>
+                                        </button>
                                         <button class="btn btn-success btn-add btn-circle" type="button">
                                             <i class="fas fa-plus"></i>
                                         </button>
@@ -69,7 +77,7 @@
                                 {{end}}
                                 <p class="help-block">Available template data is {{template "template_helper_user"}} and
                                     {{template "template_helper_guild"}}. YAGPDB will pick one message at random from
-                                    all configured.</p>
+                                    all configured. Send test runs that message with you as the member.</p>
                             </div>
                         </div>
                     </section>
@@ -96,6 +104,10 @@
                                 <div class="entry input-group input-group-sm">
                                     <textarea rows="5" class="form-control template-editor" name="leave_msgs" oninput="onCCChanged(this)">{{.}}</textarea>
                                     <span class="input-group-append">
+                                        <button class="btn btn-primary btn-circle" type="submit" title="Send a test of this message" aria-label="Send a test of this message"
+                                            data-template-test data-async-form-alertsonly formaction="/manage/{{$.ActiveGuild.ID}}/notifications/general/test/leave">
+                                            <i class="fas fa-paper-plane"></i>
+                                        </button>
                                         <button class="btn btn-success btn-add btn-circle" type="button">
                                             <i class="fas fa-plus"></i>
                                         </button>
@@ -105,6 +117,10 @@
                                 <div class="entry input-group input-group-sm">
                                     <textarea rows="5" class="form-control template-editor" name="leave_msgs" oninput="onCCChanged(this)"></textarea>
                                     <span class="input-group-append">
+                                        <button class="btn btn-primary btn-circle" type="submit" title="Send a test of this message" aria-label="Send a test of this message"
+                                            data-template-test data-async-form-alertsonly formaction="/manage/{{$.ActiveGuild.ID}}/notifications/general/test/leave">
+                                            <i class="fas fa-paper-plane"></i>
+                                        </button>
                                         <button class="btn btn-success btn-add btn-circle" type="button">
                                             <i class="fas fa-plus"></i>
                                         </button>
@@ -113,7 +129,7 @@
                                 {{end}}
                                 <p class="help-block">Available template data is {{template "template_helper_user"}} and
                                     {{template "template_helper_guild"}}. YAGPDB will pick one message at random from
-                                    all configured.</p>
+                                    all configured. Send test runs that message with you as the member.</p>
                             </div>
                         </div>
                     </section>
@@ -134,8 +150,10 @@
                                 {{template "codemirror_toggle_for" "join_dm_msg"}}
                                 <textarea rows="5" class="form-control template-editor"
                                     name="join_dm_msg" oninput="onCCChanged(this)">{{.NotifyConfig.JoinDMMsg}}</textarea>
+                                <button class="btn btn-primary btn-sm mt-2" type="submit" data-template-test data-async-form-alertsonly
+                                    formaction="/manage/{{.ActiveGuild.ID}}/notifications/general/test/joindm">Send test to your DMs</button>
                                 <p class="help-block">Available template data is {{template "template_helper_user"}} and
-                                {{template "template_helper_guild"}}</p>
+                                {{template "template_helper_guild"}}. Send test runs this message with you as the member.</p>
                         </div>
                     </div>
                     </section>

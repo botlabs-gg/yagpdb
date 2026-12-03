@@ -16,8 +16,12 @@ func TestPerksAndLimitsFollowLoadedPlugins(t *testing.T) {
 	defer func(saved []common.Plugin) { common.Plugins = saved }(common.Plugins)
 	common.Plugins = []common.Plugin{&testPlugin{"tickets"}, &testPlugin{"rss"}}
 
-	if available := AvailablePerks(); len(available) != 1 || available[0].Name != "Threaded Tickets" {
-		t.Errorf("got perks %+v", available)
+	var perkNames []string
+	for _, perk := range AvailablePerks() {
+		perkNames = append(perkNames, perk.Name)
+	}
+	if len(perkNames) != 2 || perkNames[0] != "Custom RSS Announcements" || perkNames[1] != "Threaded Tickets" {
+		t.Errorf("got perks %v, want the rss and tickets perks", perkNames)
 	}
 
 	var names []string

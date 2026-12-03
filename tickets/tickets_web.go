@@ -9,6 +9,8 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/premium"
 	"github.com/botlabs-gg/yagpdb/v2/tickets/models"
@@ -62,6 +64,50 @@ func (p *Plugin) InitWeb() {
 	mux.Handle(pat.Get(""), getHandler)
 	mux.Handle(pat.Get("/"), getHandler)
 	mux.Handle(pat.Post(""), postHandler)
+	mux.Handle(pat.Post("/test"), web.ControllerPostHandler(p.handleOpenMessageTest, getHandler, FormData{}))
+}
+
+func (p *Plugin) handleOpenMessageTest(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+	ctx := r.Context()
+	activeGuild, templateData := web.GetBaseCPContextData(ctx)
+	form := ctx.Value(common.ContextKeyParsedForm).(*FormData)
+
+	user, ok := ctx.Value(common.ContextKeyUser).(*discordgo.User)
+	if !ok {
+		return templateData, nil
+	}
+
+	if form.StatusChannel == 0 {
+		return templateData.AddAlerts(web.ErrorAlert("Pick a ticket log channel first, tests are sent there instead of opening a real ticket")), nil
+	}
+
+	if msg, err := templates.TestChannelError(activeGuild, form.StatusChannel); err != nil || msg != "" {
+		return templateData.AddAlerts(web.ErrorAlert(msg)), err
+	}
+
+	if ok, err := templates.ClaimTestSlot(activeGuild.ID, "tickets"); err != nil || !ok {
+		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds))), err
+	}
+
+	var appendButtons int64
+	if form.AppendButtonsClose {
+		appendButtons |= AppendButtonsClose
+	}
+	if form.AppendButtonsCloseWithReason {
+		appendButtons |= AppendButtonsCloseWithReason
+	}
+
+	err := pubsub.Publish(openMessageTestEvent, activeGuild.ID, &OpenMessageTest{
+		Source:        form.TicketOpenMSG,
+		AppendButtons: appendButtons,
+		ChannelID:     form.StatusChannel,
+		UserID:        user.ID,
+	})
+	if err != nil {
+		return templateData.AddAlerts(web.ErrorAlert("Failed sending the test, try again")), err
+	}
+
+	return templateData.AddAlerts(web.SucessAlert(templates.TestSentMessage(activeGuild, form.StatusChannel))), nil
 }
 
 func (p *Plugin) handleGetSettings(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {

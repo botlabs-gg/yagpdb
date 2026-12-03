@@ -5,9 +5,13 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"goji.io/pat"
@@ -34,6 +38,67 @@ func (p *Plugin) InitWeb() {
 
 	web.CPMux.Handle(pat.Post("/notifications/general"), postHandler)
 	web.CPMux.Handle(pat.Post("/notifications/general/"), postHandler)
+
+	for _, kind := range []string{TestJoinServer, TestJoinDM, TestLeave} {
+		web.CPMux.Handle(pat.Post("/notifications/general/test/"+kind), web.ControllerPostHandler(handleTemplateTestPost(kind), getHandler, Config{}))
+	}
+}
+
+func handleTemplateTestPost(kind string) web.ControllerHandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+		ctx := r.Context()
+		activeGuild, templateData := web.GetBaseCPContextData(ctx)
+		form := ctx.Value(common.ContextKeyParsedForm).(*Config)
+
+		user, ok := ctx.Value(common.ContextKeyUser).(*discordgo.User)
+		if !ok {
+			return templateData, nil
+		}
+
+		test := &TemplateTest{Kind: kind, UserID: user.ID, CensorInvites: form.CensorInvites}
+		index, _ := strconv.Atoi(r.FormValue("TestIndex"))
+		switch kind {
+		case TestJoinServer:
+			test.Source, test.ChannelID = pickTestMessage(form.JoinServerMsgs, index), form.JoinServerChannel
+		case TestLeave:
+			test.Source, test.ChannelID = pickTestMessage(form.LeaveMsgs, index), form.LeaveChannel
+		case TestJoinDM:
+			test.Source = form.JoinDMMsg
+		}
+
+		if strings.TrimSpace(test.Source) == "" {
+			return templateData.AddAlerts(web.ErrorAlert("Write a message to test first")), nil
+		}
+		if kind != TestJoinDM && test.ChannelID == 0 {
+			return templateData.AddAlerts(web.ErrorAlert("Pick a channel to test in first")), nil
+		}
+
+		if kind != TestJoinDM {
+			if msg, err := templates.TestChannelError(activeGuild, test.ChannelID); err != nil || msg != "" {
+				return templateData.AddAlerts(web.ErrorAlert(msg)), err
+			}
+		}
+
+		if ok, err := templates.ClaimTestSlot(activeGuild.ID, "notifications"); err != nil || !ok {
+			return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds))), err
+		}
+
+		if err := pubsub.Publish(templateTestEvent, activeGuild.ID, test); err != nil {
+			return templateData.AddAlerts(web.ErrorAlert("Failed sending the test, try again")), err
+		}
+
+		if kind == TestJoinDM {
+			return templateData.AddAlerts(web.SucessAlert(templates.TestSentToDMsMessage)), nil
+		}
+		return templateData.AddAlerts(web.SucessAlert(templates.TestSentMessage(activeGuild, test.ChannelID))), nil
+	}
+}
+
+func pickTestMessage(msgs []string, index int) string {
+	if index < 0 || index >= len(msgs) {
+		return ""
+	}
+	return msgs[index]
 }
 
 func HandleNotificationsGet(w http.ResponseWriter, r *http.Request) any {

@@ -95,6 +95,7 @@ func (p *Plugin) BotInit() {
 	pubsub.AddHandler("invalidate_moderation_config_cache", handleInvalidateConfigCache, nil)
 	pubsub.AddHandler("mod_refresh_mute_override", HandleRefreshMuteOverrides, nil)
 	pubsub.AddHandler("mod_refresh_mute_override_create_role", HandleRefreshMuteOverridesCreateRole, nil)
+	pubsub.AddHandler(dmTestEvent, handleDMTest, DMTest{})
 
 	initMuteRefreshQueueKey()
 	go muteRefreshWorker()

@@ -64,7 +64,7 @@
                 <label for="announcement-enabled" class="tgl-btn mb-0 ml-2" title="Use the custom announcement"></label>
             </div>
             <div class="card-body">
-                <form id="twitch-announcement-form" role="form" class="no-unsaved-popup" method="post"
+                <form id="twitch-announcement-form" role="form" class="no-unsaved-popup" data-async-form method="post"
                     action="/manage/{{.ActiveGuild.ID}}/twitch/announcement">
                     <fieldset {{if not .IsGuildPremium}}disabled{{end}}>
                         <div class="form-group col mb-0">
@@ -80,12 +80,28 @@
                                 <button type="submit" id="twitch-save-announcement-btn"
                                     class="btn btn-sm btn-success btn-block" data-async-form-alertsonly>Save</button>
                             </span>
+                            <div class="form-row align-items-end mt-3">
+                                <div class="col">
+                                    <label for="twitch-test-feed">Test with feed</label>
+                                    <select id="twitch-test-feed" class="form-control" name="TestFeed" data-test-option {{if not .TwitchSubs}}disabled{{end}}>
+                                        {{range .TwitchSubs}}<option value="{{.ID}}">{{.TwitchUsername}}</option>{{end}}
+                                    </select>
+                                </div>
+                                <div class="col">
+                                    <label for="twitch-test-offline">As</label>
+                                    <select id="twitch-test-offline" class="form-control" name="TestOffline" data-test-option>
+                                        <option value="false">Going live</option>
+                                        <option value="true">Going offline (VOD)</option>
+                                    </select>
+                                </div>
+                                <div class="col-auto">
+                                    <button type="submit" class="btn btn-primary" data-template-test formaction="/manage/{{.ActiveGuild.ID}}/twitch/announcement/test" data-async-form-alertsonly {{if not .TwitchSubs}}disabled{{end}}>Send test</button>
+                                </div>
+                            </div>
+                            <p class="help-block">Runs the saved message with the channel's current details and sends it to the feed's channel. Mentions in it ping like a real announcement.</p>
                             {{template "cp_premium_nudge" (dict "IsGuildPremium" .IsGuildPremium "Title" "Custom Twitch announcements are a premium feature.")}}
                             <p class="help-block">
-                                <b>Note: using Custom Announcement will override the default announcement message
-                                    mention settings, you will have to do mentions like they are done in <a
-                                        href="https://help.yagpdb.xyz/docs/reference/templates/functions/#mentions"
-                                        target="_blank">custom commands</a> </b>
+                                <b>Note: a Custom Announcement only mentions what it outputs, use <code>{{"{{"}} .Mentions {{"}}"}}</code> to mention what each feed is set to mention.</b>
                             </p>
                             <p class="help-block">
                                 In addition to the full <a href="https://help.yagpdb.xyz/docs/custom-commands/"
@@ -98,6 +114,8 @@
                                 <li><code>{{"{{"}} .Game {{"}}"}}</code> - The game being played, empty in case of a VOD.</li>
                                 <li><code>{{"{{"}} .IsLive {{"}}"}}</code> - Boolean, true if live, false if notification is for a VOD.</li>
                                 <li><code>{{"{{"}} .VODUrl {{"}}"}}</code> - The URL to the VOD (if offline).</li>
+                                <li><code>{{"{{"}} .Mentions {{"}}"}}</code> - The feed's mention settings as mentions, empty when it has none.</li>
+                                <li><code>{{"{{"}} .IsTest {{"}}"}}</code> - True when the message is sent with Send test.</li>
                             </ul>
                             </p>
                         </div>

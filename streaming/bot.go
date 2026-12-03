@@ -34,6 +34,7 @@ func (p *Plugin) BotInit() {
 	eventsystem.AddHandlerAsyncLast(p, HandlePresenceUpdate, eventsystem.EventPresenceUpdate)
 	eventsystem.AddHandlerAsyncLast(p, HandleGuildMemberUpdate, eventsystem.EventGuildMemberUpdate)
 	pubsub.AddHandler("update_streaming", HandleUpdateStreaming, nil)
+	pubsub.AddHandler(templateTestEvent, handleTemplateTest, TemplateTest{})
 }
 
 // YAGPDB event
@@ -448,6 +449,11 @@ func SendStreamingAnnouncement(config *Config, guild *dstate.GuildSet, ms *dstat
 
 	go analytics.RecordActiveUnit(guild.ID, &Plugin{}, "sent_streaming_announcement")
 
+	postAnnouncement(guild, channel, ms, config.AnnounceMessage, url, gameName, streamTitle, streamPlatform)
+}
+
+// postAnnouncement runs the announcement template and posts it in channel, returning why it failed to run or send
+func postAnnouncement(guild *dstate.GuildSet, channel *dstate.ChannelState, ms *dstate.MemberState, source, url, gameName, streamTitle, streamPlatform string) error {
 	ctx := templates.NewContext(guild, channel, ms)
 	ctx.Data["URL"] = url
 	ctx.Data["url"] = url
@@ -455,22 +461,61 @@ func SendStreamingAnnouncement(config *Config, guild *dstate.GuildSet, ms *dstat
 	ctx.Data["StreamTitle"] = streamTitle
 	ctx.Data["StreamPlatform"] = streamPlatform
 
-	out, err := ctx.Execute(config.AnnounceMessage)
+	out, err := ctx.Execute(source)
 	if err != nil {
 		logger.WithError(err).WithField("guild", guild.ID).Warn("Failed executing template")
-		return
+		return err
 	}
 
-	m, err := common.BotSession.ChannelMessageSendComplex(config.AnnounceChannel, ctx.MessageSend(out))
+	m, err := common.BotSession.ChannelMessageSendComplex(channel.ID, ctx.MessageSend(out))
 	if err != nil {
-		return
+		return err
 	}
 	if ctx.CurrentFrame.DelResponse {
-		templates.MaybeScheduledDeleteMessage(guild.ID, config.AnnounceChannel, m.ID, ctx.CurrentFrame.DelResponseDelay, "")
+		templates.MaybeScheduledDeleteMessage(guild.ID, channel.ID, m.ID, ctx.CurrentFrame.DelResponseDelay, "")
 	}
 
 	if ctx.CurrentFrame.PublishResponse {
-		common.BotSession.ChannelMessageCrosspost(config.AnnounceChannel, m.ID)
+		common.BotSession.ChannelMessageCrosspost(channel.ID, m.ID)
+	}
+	return nil
+}
+
+const templateTestEvent = "streaming_template_test"
+
+// TemplateTest runs the announcement from the control panel with the member who asked for it as the streamer
+type TemplateTest struct {
+	Source    string `json:"source"`
+	ChannelID int64  `json:"channel_id"`
+	UserID    int64  `json:"user_id"`
+}
+
+func handleTemplateTest(evt *pubsub.Event) {
+	test := evt.Data.(*TemplateTest)
+
+	gs := bot.State.GetGuild(evt.TargetGuildInt)
+	if gs == nil {
+		return
+	}
+
+	channel := gs.GetChannel(test.ChannelID)
+	if channel == nil {
+		return
+	}
+
+	ms, err := bot.GetMember(gs.ID, test.UserID)
+	if err != nil {
+		logger.WithError(err).WithField("guild", gs.ID).Warn("Failed fetching member for a streaming announcement test")
+		return
+	}
+
+	url, game, title, platform := "https://twitch.tv/yagpdb", "Just Chatting", "Testing the stream announcement", "Twitch"
+	if ms.Presence != nil && ms.Presence.Game != nil && ms.Presence.Game.Type == 1 && ms.Presence.Game.URL != "" {
+		url, game, title, platform = ms.Presence.Game.URL, ms.Presence.Game.State, ms.Presence.Game.Details, ms.Presence.Game.Name
+	}
+
+	if execErr := postAnnouncement(gs, channel, ms, test.Source, url, game, title, platform); execErr != nil {
+		templates.SendTestFailure(channel.ID, "streaming announcement", execErr)
 	}
 }
 

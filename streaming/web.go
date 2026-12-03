@@ -7,11 +7,13 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"strings"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/featureflags"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"goji.io"
@@ -52,6 +54,50 @@ func (p *Plugin) InitWeb() {
 
 	streamingMux.Handle(pat.Post(""), web.FormParserMW(web.RenderHandler(HandlePostStreaming, "cp_streaming"), Config{}))
 	streamingMux.Handle(pat.Post("/"), web.FormParserMW(web.RenderHandler(HandlePostStreaming, "cp_streaming"), Config{}))
+	streamingMux.Handle(pat.Post("/test"), web.FormParserMW(web.RenderHandler(HandleTestStreaming, "cp_streaming"), Config{}))
+}
+
+func HandleTestStreaming(w http.ResponseWriter, r *http.Request) any {
+	ctx := r.Context()
+	guild, tmpl := web.GetBaseCPContextData(ctx)
+	tmpl["VisibleURL"] = "/manage/" + discordgo.StrID(guild.ID) + "/streaming/"
+
+	ok := ctx.Value(common.ContextKeyFormOk).(bool)
+	form := ctx.Value(common.ContextKeyParsedForm).(*Config)
+	tmpl["StreamingConfig"] = form
+	if !ok {
+		return tmpl
+	}
+
+	user, ok := ctx.Value(common.ContextKeyUser).(*discordgo.User)
+	if !ok {
+		return tmpl
+	}
+
+	if strings.TrimSpace(form.AnnounceMessage) == "" {
+		return tmpl.AddAlerts(web.ErrorAlert("Write an announcement message to test first"))
+	}
+	if form.AnnounceChannel == 0 {
+		return tmpl.AddAlerts(web.ErrorAlert("Pick an announce channel to test in first"))
+	}
+
+	if msg, err := templates.TestChannelError(guild, form.AnnounceChannel); msg != "" {
+		if err != nil {
+			web.CtxLogger(ctx).WithError(err).Error("Failed checking the test channel")
+		}
+		return tmpl.AddAlerts(web.ErrorAlert(msg))
+	}
+
+	if ok, err := templates.ClaimTestSlot(guild.ID, "streaming"); err != nil || !ok {
+		return tmpl.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds)))
+	}
+
+	err := pubsub.Publish(templateTestEvent, guild.ID, &TemplateTest{Source: form.AnnounceMessage, ChannelID: form.AnnounceChannel, UserID: user.ID})
+	if web.CheckErr(tmpl, err, "Failed sending the test, try again", web.CtxLogger(ctx).Error) {
+		return tmpl
+	}
+
+	return tmpl.AddAlerts(web.SucessAlert(templates.TestSentMessage(guild, form.AnnounceChannel)))
 }
 
 // Adds the current config to the context

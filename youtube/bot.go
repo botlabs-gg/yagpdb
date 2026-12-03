@@ -29,6 +29,10 @@ type CustomYoutubeAnnouncement struct {
 	GuildID      int64                             `json:"guild_id"`
 	Subscription models.YoutubeChannelSubscription `json:"subscription"`
 	Video        youtube.Video                     `json:"video"`
+
+	// set for a test from the control panel, which runs Message instead of the saved announcement
+	IsTest  bool   `json:"is_test"`
+	Message string `json:"message"`
 }
 
 func (p *Plugin) BotInit() {
@@ -108,22 +112,23 @@ func (p *Plugin) handleCustomAnnouncement(notif *CustomYoutubeAnnouncement) {
 		return
 	}
 
-	announcement, err := models.FindYoutubeAnnouncementG(context.Background(), guildID)
-	hasCustomAnnouncement := true
-	if err != nil {
-		hasCustomAnnouncement = false
-		if err == sql.ErrNoRows {
-			logger.WithError(err).Debugf("Custom announcement doesn't exist for guild_id %d", guildID)
-		} else {
-			logger.WithError(err).Errorf("Failed fetching custom announcement for guild_id %d", guildID)
+	message := notif.Message
+	if !notif.IsTest {
+		announcement, err := models.FindYoutubeAnnouncementG(context.Background(), guildID)
+		if err != nil {
+			if err == sql.ErrNoRows {
+				logger.WithError(err).Debugf("Custom announcement doesn't exist for guild_id %d", guildID)
+			} else {
+				logger.WithError(err).Errorf("Failed fetching custom announcement for guild_id %d", guildID)
+			}
+			return
 		}
-	}
-
-	if !hasCustomAnnouncement {
-		return
+		message = announcement.Message
 	}
 
 	ctx := templates.NewContext(guildState, channelState, nil)
+	ctx.Data["IsTest"] = notif.IsTest
+	ctx.Data["Mentions"] = feeds.Mentions(sub.MentionEveryone, sub.MentionRoles)
 	videoDurationString := strings.ToLower(strings.TrimPrefix(video.ContentDetails.Duration, "PT"))
 	videoDuration, err := common.ParseDuration(videoDurationString)
 	if err != nil {
@@ -147,9 +152,17 @@ func (p *Plugin) handleCustomAnnouncement(notif *CustomYoutubeAnnouncement) {
 	//full video object in case people want to do more advanced stuff
 	ctx.Data["Video"] = video
 	publishAnnouncement := ctx.CurrentFrame.PublishResponse
-	content, err := ctx.Execute(announcement.Message)
+	content, err := ctx.Execute(message)
 	if err != nil {
 		logger.WithError(err).WithField("guild", guildID).Errorf("custom announcement parsing failed")
+		if notif.IsTest {
+			templates.SendTestFailure(channelID, "custom YouTube announcement", err)
+		}
+		return
+	}
+
+	if notif.IsTest {
+		templates.SendTestOutput(channelID, "custom YouTube announcement", content)
 		return
 	}
 

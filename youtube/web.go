@@ -13,10 +13,13 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
+	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"github.com/botlabs-gg/yagpdb/v2/youtube/models"
@@ -25,6 +28,7 @@ import (
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
 	"goji.io"
 	"goji.io/pat"
+	"google.golang.org/api/youtube/v3"
 )
 
 //go:embed assets/youtube.html
@@ -52,6 +56,11 @@ type YoutubeFeedForm struct {
 type YoutubeAnnouncementForm struct {
 	Message string `json:"message" valid:"template,5000"`
 	Enabled bool
+}
+
+type YoutubeAnnouncementTestForm struct {
+	Message  string `valid:"template,5000"`
+	TestFeed int
 }
 
 var (
@@ -87,6 +96,7 @@ func (p *Plugin) InitWeb() {
 	ytMux.Handle(pat.Post(""), addHandler)
 	ytMux.Handle(pat.Post("/"), addHandler)
 	ytMux.Handle(pat.Post("/announcement"), web.ControllerPostHandler(p.HandleYoutubeAnnouncement, mainGetHandler, YoutubeAnnouncementForm{}))
+	ytMux.Handle(pat.Post("/announcement/test"), web.ControllerPostHandler(p.HandleYoutubeAnnouncementTest, mainGetHandler, YoutubeAnnouncementTestForm{}))
 	ytMux.Handle(pat.Post("/:item/update"), web.ControllerPostHandler(BaseEditHandler(p.HandleEdit), mainGetHandler, YoutubeFeedForm{}))
 	ytMux.Handle(pat.Post("/:item/delete"), web.ControllerPostHandler(BaseEditHandler(p.HandleRemove), mainGetHandler, nil))
 
@@ -110,7 +120,7 @@ func (p *Plugin) HandleYoutube(w http.ResponseWriter, r *http.Request) (web.Temp
 	if err != nil {
 		announcement = &models.YoutubeAnnouncement{
 			GuildID: activeGuild.ID,
-			Message: "{{.YoutubeChannelName}} published a new video! {{.URL}}",
+			Message: "{{with .Mentions}}{{.}} {{end}}{{.YoutubeChannelName}} published a new video! {{.URL}}",
 			Enabled: false,
 		}
 	}
@@ -142,6 +152,64 @@ func (p *Plugin) HandleYoutubeAnnouncement(w http.ResponseWriter, r *http.Reques
 
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyAnnouncement, &cplogs.Param{}))
 	return templateData, nil
+}
+
+func (p *Plugin) HandleYoutubeAnnouncementTest(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
+	ctx := r.Context()
+	activeGuild, templateData := web.GetBaseCPContextData(ctx)
+	form := ctx.Value(common.ContextKeyParsedForm).(*YoutubeAnnouncementTestForm)
+	sub, err := models.FindYoutubeChannelSubscriptionG(ctx, form.TestFeed)
+	if err != nil || sub.GuildID != discordgo.StrID(activeGuild.ID) {
+		return templateData.AddAlerts(web.ErrorAlert("Pick one of your feeds to test with")), nil
+	}
+
+	channelID, _ := strconv.ParseInt(sub.ChannelID, 10, 64)
+	if msg, err := templates.TestChannelError(activeGuild, channelID); err != nil || msg != "" {
+		return templateData.AddAlerts(web.ErrorAlert(msg)), err
+	}
+	if ok, err := templates.ClaimTestSlot(activeGuild.ID, "youtube"); err != nil || !ok {
+		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can send a test every %d seconds, try again in a moment", templates.TestCooldownSeconds))), err
+	}
+
+	video, err := p.latestVideo(sub.YoutubeChannelID)
+	if err != nil {
+		logger.WithError(err).WithField("youtube_channel", sub.YoutubeChannelID).Error("Failed fetching latest video for an announcement test")
+		return templateData.AddAlerts(web.ErrorAlert("Couldn't get the channel's latest video, try again")), nil
+	}
+	if video == nil {
+		return templateData.AddAlerts(web.ErrorAlert("That channel has no videos to test with")), nil
+	}
+
+	err = pubsub.Publish("custom_youtube_announcement", activeGuild.ID, CustomYoutubeAnnouncement{
+		GuildID:      activeGuild.ID,
+		Subscription: *sub,
+		Video:        *video,
+		IsTest:       true,
+		Message:      form.Message,
+	})
+	if err != nil {
+		return templateData.AddAlerts(web.ErrorAlert("Failed sending the test, try again")), err
+	}
+
+	return templateData.AddAlerts(web.SucessAlert(templates.TestSentMessage(activeGuild, channelID))), nil
+}
+
+// latestVideo returns the channel's most recent upload, or nil when it has none
+func (p *Plugin) latestVideo(youtubeChannelID string) (*youtube.Video, error) {
+	uploadsPlaylist := "UU" + strings.TrimPrefix(youtubeChannelID, "UC")
+	items, err := p.YTService.PlaylistItems.List([]string{"contentDetails"}).PlaylistId(uploadsPlaylist).MaxResults(1).Do()
+	if err != nil {
+		return nil, err
+	}
+	if len(items.Items) == 0 {
+		return nil, nil
+	}
+
+	videos, err := p.YTService.Videos.List([]string{"snippet", "contentDetails"}).Id(items.Items[0].ContentDetails.VideoId).Do()
+	if err != nil || len(videos.Items) == 0 {
+		return nil, err
+	}
+	return videos.Items[0], nil
 }
 
 func (p *Plugin) HandleNew(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {

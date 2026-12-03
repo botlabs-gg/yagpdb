@@ -50,6 +50,10 @@ func (p *Plugin) InitWeb() {
 	subMux.Handle(pat.Post(""), postHandler)
 	subMux.Handle(pat.Post("/"), postHandler)
 	subMux.Handle(pat.Post("/clear_server_warnings"), clearServerWarnings)
+
+	for kind := range dmTestKinds {
+		subMux.Handle(pat.Post("/test/"+kind), web.ControllerPostHandler(handleDMTestPost(kind), getHandler, Config{}))
+	}
 }
 
 // HandleModeration servers the moderation page itself

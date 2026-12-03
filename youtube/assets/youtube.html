@@ -62,20 +62,14 @@
                             {{textOnlyChannelOptions .ActiveGuild.Channels nil false ""}}
                         </select>
                     </div>
-                    <div class="custom-announcement-disables">
-                        <span class="custom-announcement-popover">
-                            {{checkbox "MentionEveryone" "new-mention-everyone" `Mention Everyone` false}}
-                        </span>
+                    <div>
+                        {{checkbox "MentionEveryone" "new-mention-everyone" `Mention Everyone` false}}
                     </div>
-                    <div class="form-group custom-announcement-disables">
-                        <div>
-                            <span class="custom-announcement-popover">
-                            <select id="roles" class="multiselect form-control" multiple="multiple" name="MentionRoles" data-plugin-multiselect>
-                                {{roleOptionsMulti .ActiveGuild.Roles nil nil}}
-                            </select>
-                            <label for="roles">Mention Roles</label>
-                            </span>
-                        </div>
+                    <div class="form-group">
+                        <select id="roles" class="multiselect form-control" multiple="multiple" name="MentionRoles" data-plugin-multiselect>
+                            {{roleOptionsMulti .ActiveGuild.Roles nil nil}}
+                        </select>
+                        <label for="roles">Mention Roles</label>
                     </div>
                     {{checkbox "PublishLivestream" "new-publish-livestream" `Publish Livestreams` true}}
                     {{checkbox "PublishShorts" "new-publish-shorts" `Publish Shorts` true}}
@@ -93,7 +87,7 @@
                 <label for="yt-announcement-enabled" class="tgl-btn mb-0 ml-2" title="Use the custom announcement"></label>
             </header>
             <div class="card-body">
-                <form id="yt-announcement-form" method="post" action="/manage/{{.ActiveGuild.ID}}/youtube/announcement">
+                <form id="yt-announcement-form" data-async-form method="post" action="/manage/{{.ActiveGuild.ID}}/youtube/announcement">
                   <div class="form-group col mb-0">
                         <label>Custom message (<span class="yt-announcement-length-counter">{{toRune .Announcement.Message|len}}</span>/5000)</label>
 
@@ -102,8 +96,20 @@
                         <span style="display: block;">
                           <button type="submit" id="yt-save-announcement-btn" class="btn btn-sm btn-success btn-block" data-async-form-alertsonly>Save</button>
                         </span>
+                        <div class="form-row align-items-end mt-3">
+                            <div class="col">
+                                <label for="yt-test-feed">Test with feed</label>
+                                <select id="yt-test-feed" class="form-control" name="TestFeed" data-test-option {{if not .Subs}}disabled{{end}}>
+                                    {{range .Subs}}<option value="{{.ID}}">{{.YoutubeChannelName}}</option>{{end}}
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <button type="submit" class="btn btn-primary" data-template-test formaction="/manage/{{.ActiveGuild.ID}}/youtube/announcement/test" data-async-form-alertsonly {{if not .Subs}}disabled{{end}}>Send test</button>
+                            </div>
+                        </div>
+                        <p class="help-block">Runs the saved message with the channel's latest video and sends it to the feed's channel. Mentions in it ping like a real announcement.</p>
                         <p class="help-block">
-                          <b>Note: using Custom Announcement will override the default announcement message mention settings, you will have to do mentions like they are done in <a href="https://help.yagpdb.xyz/docs/reference/templates/functions/#mentions" target="_blank">custom commands</a> </b> 
+                          <b>Note: a Custom Announcement only mentions what it outputs, use <code>{{"{{.Mentions}}"}}</code> to mention what each feed is set to mention.</b>
                         </p>
                         <p class="help-block">
                           In addition to the full <a href="https://help.yagpdb.xyz/docs/custom-commands/" target="_blank">Custom Command syntax </a>, the following templates are also supported:</br>
@@ -120,6 +126,8 @@
                             <li><code>{{"{{.VideoDurationSeconds}}"}}</code> - Duration of video in seconds. </li>
                             <li><code>{{"{{.Video}}"}}</code> - Data of the video as available in the youtube API.</li>
                             <li><code>{{"{{.URL}}"}}</code> - Video url.</li>
+                            <li><code>{{"{{.Mentions}}"}}</code> - The feed's mention settings as mentions, empty when it has none.</li>
+                            <li><code>{{"{{.IsTest}}"}}</code> - True when the message is sent with Send test.</li>
                           </ul>
                         </p>
                     </div>
@@ -160,18 +168,14 @@
                                 {{textOnlyChannelOptions $dot.ActiveGuild.Channels .ChannelID false ""}}
                             </select>
                         </td>
-                        <td class="yt-tbl-column custom-announcement-disables feed-switch" data-label="@everyone">
-                            <span class="custom-announcement-popover">
+                        <td class="yt-tbl-column feed-switch" data-label="@everyone">
                             {{checkbox "MentionEveryone" (print "mention-everyone-" .ID) `` .MentionEveryone (print `form="sub-item-` .ID `"`) `aria-label="Mention everyone"`}}
-                            </span>
                         </td>
-                        <td class="yt-tbl-column custom-announcement-disables" data-label="Mention roles">
-                            <span class="custom-announcement-popover">
+                        <td class="yt-tbl-column" data-label="Mention roles">
                             <select form="sub-item-{{.ID}}" name="MentionRoles" class="multiselect form-control" multiple="multiple"
                               id="mention-roles" data-plugin-multiselect>
                               {{roleOptionsMulti $dot.ActiveGuild.Roles nil .MentionRoles }}
                             </select>
-                            </span>
                         </td>
                         <td class="yt-tbl-column feed-switch" data-label="Livestreams">
                             {{checkbox "PublishLivestream" (print "publish-livestream-" .ID) `` .PublishLivestream (print `form="sub-item-` .ID `"`) `aria-label="Publish livestreams"`}}
@@ -243,51 +247,6 @@
             saveButton.classList.remove("btn-disabled")
         }
     }
-
-    function enablePopovers() {
-        var popoverEls = document.body.getElementsByClassName("custom-announcement-popover");
-        for (var i = 0; i < popoverEls.length; i++) {
-            popoverEls[i].classList.add("popover-trigger");
-            popoverEls[i].setAttribute("data-toggle", "popover");
-            popoverEls[i].setAttribute("data-placement", "top");
-            popoverEls[i].setAttribute("data-content", "Disabled when \"Custom Announcement\" is enabled.");
-            popoverEls[i].setAttribute("data-trigger", "hover");
-        };
-    }
-
-    function disablePopovers() {
-        var popoverEls = document.body.getElementsByClassName("custom-announcement-popover");
-        for (var i = 0; i < popoverEls.length; i++) {
-            popoverEls[i].classList.remove("popover-trigger");
-            popoverEls[i].removeAttribute("data-toggle");
-            popoverEls[i].removeAttribute("data-placement");
-            popoverEls[i].removeAttribute("data-content");
-            popoverEls[i].removeAttribute("data-trigger");
-        };
-    }
-    
-    // Disables inputs and enable popovers
-    function DisableMentions() {
-        var disable = $('#yt-announcement-enabled:checked').val();
-            if (disable) {
-                enablePopovers();
-            } else {
-                disablePopovers();
-            }
-        var inputs = document.body.getElementsByClassName("custom-announcement-disables");
-        for (var i = 0; i < inputs.length; i++) {
-            if (disable) {
-                $(inputs[i]).find(":input").prop("disabled", true);
-            } else {
-                $(inputs[i]).find(":input").prop("disabled", false);
-            }
-        }
-    }
-
-    DisableMentions();
-
-    var announcementCheckbox = document.getElementById('yt-announcement-enabled');
-    announcementCheckbox.addEventListener('change', (event) => { DisableMentions(); });
 </script>
 {{template "codemirror_assets" .}}
 {{template "cp_footer" .}} {{end}}

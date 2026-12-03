@@ -16,7 +16,7 @@
 {{template "cp_alerts" .}}
 
 <div class="row">
-    <div class="card-deck col-lg-12">
+    <div class="col-lg-6">
         <section class="card">
             <header class="card-header">
                 <h2 class="card-title">New feed</h2>
@@ -52,7 +52,72 @@
             </div>
         </section>
     </div>
+
+    <div class="col-lg-6">
+        <section class="card">
+            <header class="card-header d-flex align-items-center">
+                <h2 class="card-title mb-0 mr-auto">Custom Announcement</h2>
+                <input type="checkbox" class="tgl tgl-flat" name="Enabled" id="rss-announcement-enabled" form="rss-announcement-form"
+                    aria-label="Use the custom announcement" {{if .Announcement.Enabled}}checked{{end}} {{if not .IsGuildPremium}}disabled{{end}}>
+                <label for="rss-announcement-enabled" class="tgl-btn mb-0 ml-2" title="Use the custom announcement"></label>
+            </header>
+            <div class="card-body">
+                <form id="rss-announcement-form" class="no-unsaved-popup" data-async-form method="post" action="/manage/{{.ActiveGuild.ID}}/rss/announcement">
+                    <fieldset {{if not .IsGuildPremium}}disabled{{end}}>
+                        <div class="form-group">
+                            <label for="rss-announcement-msg">Custom message (<span class="rss-announcement-length-counter">{{toRune .Announcement.Message|len}}</span>/5000)</label>
+                            {{template "codemirror_toggle"}}
+                            <textarea class="form-control template-editor" rows="10" id="rss-announcement-msg" name="Message" oninput="OnAnnouncementChange(this)">{{.Announcement.Message}}</textarea>
+                        </div>
+                        <button type="submit" id="rss-save-announcement-btn" class="btn btn-sm btn-success btn-block" data-async-form-alertsonly>Save</button>
+
+                        <div class="form-row align-items-end mt-3">
+                            <div class="col">
+                                <label for="rss-test-feed">Test with feed</label>
+                                <select id="rss-test-feed" class="form-control" name="TestFeed" data-test-option {{if not .FeedItems}}disabled{{end}}>
+                                    {{range .FeedItems}}<option value="{{.ID}}">{{.FeedURL}}</option>{{end}}
+                                </select>
+                            </div>
+                            <div class="col-auto">
+                                <button type="submit" class="btn btn-primary" data-template-test formaction="/manage/{{.ActiveGuild.ID}}/rss/announcement/test" data-async-form-alertsonly {{if not .FeedItems}}disabled{{end}}>Send test</button>
+                            </div>
+                        </div>
+                        <p class="help-block">Runs the saved message with the feed's latest posts and sends it to the feed's channel. Mentions in it ping like a real announcement.</p>
+                    </fieldset>
+                    {{template "cp_premium_nudge" (dict "IsGuildPremium" .IsGuildPremium "Title" "Custom RSS announcements are a premium feature.")}}
+                    <p class="help-block">
+                        The message is a <a href="https://help.yagpdb.xyz/docs/custom-commands/" target="_blank">custom command template</a> that runs once for every message the feed posts, with up to {{.PostsPerMessage}} new posts at a time. The default rebuilds the standard feed message with a component builder, so it's a good place to start. Text the template outputs is posted as a plain message, and nothing is posted when it outputs nothing.
+                    </p>
+                    <ul class="help-block" style="list-style-type: none; margin: 0; padding: 0;">
+                        <li><code>{{"{{.Feeds}}"}}</code> - The new posts, oldest first. Each has <code>.Title</code>, <code>.Link</code>, <code>.Description</code>, <code>.Author</code>, <code>.Image</code>, <code>.Categories</code> and <code>.Published</code>, any of which can be empty.</li>
+                        <li><code>{{"{{.FeedName}}"}}</code> - The feed's name, or its domain when it has none.</li>
+                        <li><code>{{"{{.FeedLink}}"}}</code> - The feed's website, can be empty.</li>
+                        <li><code>{{"{{.FeedURL}}"}}</code> - The feed URL you added.</li>
+                        <li><code>{{"{{.Mentions}}"}}</code> - The feed's mention settings as mentions, empty when it has none.</li>
+                        <li><code>{{"{{.IsTest}}"}}</code> - True when the message is sent with Send test.</li>
+                    </ul>
+                </form>
+            </div>
+        </section>
+    </div>
 </div>
+
+<script>
+    function OnAnnouncementChange(textArea) {
+        let counter = document.querySelector(".rss-announcement-length-counter")
+        let saveButton = document.querySelector("#rss-save-announcement-btn")
+        let totalLength = textArea.value.length
+        let newLines = textArea.value.match(/\n/g);
+        if (newLines) {
+            totalLength += newLines.length
+        }
+
+        counter.textContent = totalLength
+        let tooLong = totalLength > 5000
+        counter.classList.toggle("text-danger", tooLong)
+        saveButton.disabled = tooLong
+    }
+</script>
 
 <div class="row ">
     <div class="col card-deck">
@@ -118,5 +183,6 @@
     </div>
 </div>
 
+{{template "codemirror_assets" .}}
 {{template "cp_footer" .}}
 {{end}} 
