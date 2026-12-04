@@ -259,7 +259,7 @@ For example, to mention a user, you would do <code><@{{"{{"}}.User.ID{{"}}"}}></
 <script src="/static/vendorr/codemirror/lib/codemirror.js"></script>
 <script src="/static/vendorr/codemirror/addon/display/placeholder.js"></script>
 <script src="/static/vendorr/codemirror/mode/go/go.js?{{.StartedAtUnix}}"></script>
-<script src="/static/js/yagFuncs.js"></script>
+<script>var yagFuncs = {{templateFuncSet}};</script>
 <script src="/static/js/codemirror_setup.js?{{.StartedAtUnix}}"></script>
 <style>
     .CodeMirror {

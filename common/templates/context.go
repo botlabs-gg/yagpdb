@@ -343,6 +343,14 @@ func NewContext(gs *dstate.GuildSet, cs *dstate.ChannelState, ms *dstate.MemberS
 	return ctx
 }
 
+var AllFuncNames = sync.OnceValue(func() []string {
+	c := NewContext(nil, nil, nil)
+	c.setupContextFuncs()
+	names := slices.Concat(slices.Collect(maps.Keys(StandardFuncMap)), slices.Collect(maps.Keys(c.ContextFuncs)))
+	slices.Sort(names)
+	return slices.Compact(names)
+})
+
 func (c *Context) setupContextFuncs() {
 	for _, f := range contextSetupFuncs {
 		f(c)

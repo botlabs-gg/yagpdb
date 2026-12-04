@@ -88,6 +88,7 @@ func init() {
 	Templates = template.New("")
 	Templates = Templates.Funcs(template.FuncMap{
 		"mTemplate":               mTemplate,
+		"templateFuncSet":         templateFuncSet,
 		"hasPerm":                 hasPerm,
 		"formatTime":              prettyTime,
 		"checkbox":                tmplCheckbox,

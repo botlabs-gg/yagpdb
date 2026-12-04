@@ -255,15 +255,6 @@ func handleDeleteDatabaseEntry(w http.ResponseWriter, r *http.Request) (web.Temp
 	return templateData.AddAlerts(), nil
 }
 
-func getLangBuiltInFuncs() string {
-	var langBuiltins strings.Builder
-	for k := range yagtemplate.StandardFuncMap {
-		langBuiltins.WriteString(" " + k)
-	}
-
-	return langBuiltins.String()
-}
-
 func handleCommands(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
 	ctx := r.Context()
 	activeGuild, templateData := web.GetBaseCPContextData(ctx)
@@ -278,7 +269,7 @@ func handleCommands(w http.ResponseWriter, r *http.Request) (web.TemplateData, e
 		return templateData, err
 	}
 
-	templateData["HLJSBuiltins"] = getLangBuiltInFuncs()
+	templateData["HLJSBuiltins"] = " " + strings.Join(yagtemplate.AllFuncNames(), " ")
 	updateTemplateWithCountData(int(count), templateData, ctx)
 
 	return serveGroupSelected(r, templateData, groupID, activeGuild.ID)
