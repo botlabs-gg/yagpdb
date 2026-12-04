@@ -38,7 +38,7 @@
 
         var codeMirror = CodeMirror.fromTextArea(textArea, {
             lineNumbers: true,
-            mode: 'text/x-go',
+            mode: 'text/x-yagtemplate',
             theme: 'ayu-mirage',
             lineWrapping: true,
             placeholder: textArea.getAttribute('placeholder') || '',
