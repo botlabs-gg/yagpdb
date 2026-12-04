@@ -25,6 +25,7 @@ type Post struct {
 	Message         *discordgo.Message
 	RenderedEmbeds  []*RenderedEmbed
 	RenderedBody    template.HTML
+	Summary         string
 	ParsedTimestamp time.Time
 }
 
@@ -57,11 +58,29 @@ func replaceUnixTimestamps(body string) string {
 	})
 }
 
+func cleanBody(body string) string {
+	return replaceUnixTimestamps(mentionStrippingRegex.ReplaceAllString(body, ""))
+}
+
 func renderBody(body string) template.HTML {
-	stripped := mentionStrippingRegex.ReplaceAllString(body, "")
-	timestamped := replaceUnixTimestamps(stripped)
-	rendered := github_flavored_markdown.Markdown([]byte(timestamped))
+	rendered := github_flavored_markdown.Markdown([]byte(cleanBody(body)))
 	return template.HTML(string(rendered))
+}
+
+func summarize(body string) string {
+	for line := range strings.Lines(cleanBody(body)) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		if runes := []rune(line); len(runes) > 120 {
+			return string(runes[:120]) + "..."
+		}
+		return line
+	}
+
+	return ""
 }
 
 func renderMessageEmbeds(msg *discordgo.Message) []*RenderedEmbed {
@@ -161,6 +180,7 @@ func updatePosts(session *discordgo.Session, channel int64) error {
 			AuthorName:      formatAuthorString(v.Author),
 			Message:         v,
 			RenderedBody:    renderBody(content),
+			Summary:         summarize(content),
 			RenderedEmbeds:  renderMessageEmbeds(v),
 			ParsedTimestamp: ts.UTC(),
 		}

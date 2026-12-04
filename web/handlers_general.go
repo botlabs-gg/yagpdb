@@ -15,7 +15,6 @@ import (
 	"slices"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -147,7 +146,7 @@ func HandleSelectServer(w http.ResponseWriter, r *http.Request) any {
 	_, tmpl := GetCreateTemplateData(ctx)
 
 	if posts := discordblog.GetNewestPosts(1); len(posts) > 0 {
-		tmpl["LatestPost"] = &newsPost{Post: posts[0], Summary: postSummary(posts[0].Message.Content)}
+		tmpl["LatestPost"] = posts[0]
 	}
 
 	if ctx.Value(common.ContextKeyUser) == nil {
@@ -180,11 +179,6 @@ func HandleSelectServer(w http.ResponseWriter, r *http.Request) any {
 	return tmpl
 }
 
-type newsPost struct {
-	*discordblog.Post
-	Summary string
-}
-
 const shownPatrons = 18
 
 func HandleNews(w http.ResponseWriter, r *http.Request) any {
@@ -205,30 +199,9 @@ func HandleNews(w http.ResponseWriter, r *http.Request) any {
 		}
 	}
 
-	posts := discordblog.GetNewestPosts(10)
-	news := make([]*newsPost, len(posts))
-	for i, p := range posts {
-		news[i] = &newsPost{Post: p, Summary: postSummary(p.Message.Content)}
-	}
-	tmpl["Posts"] = news
+	tmpl["Posts"] = discordblog.GetNewestPosts(10)
 
 	return tmpl
-}
-
-func postSummary(content string) string {
-	for line := range strings.Lines(content) {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		if runes := []rune(line); len(runes) > 120 {
-			return string(runes[:120]) + "..."
-		}
-		return line
-	}
-
-	return ""
 }
 
 func HandleLandingPage(w http.ResponseWriter, r *http.Request) (TemplateData, error) {
