@@ -68,26 +68,6 @@ var (
 		// regexp
 		"reQuoteMeta": regexp.QuoteMeta,
 
-		// math
-		"abs":        tmplAbs,
-		"add":        add,
-		"cbrt":       tmplCbrt,
-		"div":        tmplDiv,
-		"fdiv":       tmplFDiv,
-		"log":        tmplLog,
-		"mathConst":  tmplMathConstant,
-		"max":        tmplMax,
-		"min":        tmplMin,
-		"mod":        tmplMod,
-		"mult":       tmplMult,
-		"pow":        tmplPow,
-		"round":      tmplRound,
-		"roundCeil":  tmplRoundCeil,
-		"roundEven":  tmplRoundEven,
-		"roundFloor": tmplRoundFloor,
-		"sqrt":       tmplSqrt,
-		"sub":        tmplSub,
-
 		// bitwise ops
 		"bitwiseAnd":        tmplBitwiseAnd,
 		"bitwiseOr":         tmplBitwiseOr,
