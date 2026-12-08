@@ -1,6 +1,8 @@
 package autorole
 
 import (
+	"slices"
+
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 )
@@ -34,7 +36,7 @@ func RegisterPlugin() {
 
 type AutoroleConfig struct {
 	Role             int64   `json:",string" valid:"role,true"`
-	Roles            []int64 `json:"role" valid:"role,true"`
+	AdditionalRoles  []int64 `valid:"role,true"`
 	RequiredDuration int     `valid:"0,"`
 
 	RequiredRoles            []int64 `valid:"role,true"`
@@ -42,6 +44,32 @@ type AutoroleConfig struct {
 	OnlyOnJoin               bool
 	AssignRoleAfterScreening bool
 	IgnoreBots               bool
+}
+
+const MaxAutorolesPremium = 5
+
+func (conf *AutoroleConfig) AllRoles() []int64 {
+	if conf.Role == 0 {
+		return nil
+	}
+
+	roles := []int64{conf.Role}
+	for _, r := range conf.AdditionalRoles {
+		if r != 0 && !slices.Contains(roles, r) {
+			roles = append(roles, r)
+		}
+	}
+	return roles
+}
+
+func (conf *AutoroleConfig) MissingRoles(currentRoles []int64) []int64 {
+	var missing []int64
+	for _, r := range conf.AllRoles() {
+		if !slices.Contains(currentRoles, r) {
+			missing = append(missing, r)
+		}
+	}
+	return missing
 }
 
 const (

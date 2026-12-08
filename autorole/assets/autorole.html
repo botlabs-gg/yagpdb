@@ -17,10 +17,13 @@
                         {{if .FullScanActive}}<p class="text-danger">Form is disabled because full scan is running. To update the Autorole config, cancel the Full scan.</p>{{end}}
                         <p><b>Changes may take up to a minute before they have any effect</b></p>
                         <div class="form-group">
-                            <label for="autorole-role">Automatically assign members this role</label>
-                            <select id="autorole-role" class="form-control" name="Role">
-                                {{roleOptions .ActiveGuild.Roles .HighestRole .Autorole.Role "None (disabled)"}}
+                            <label for="autorole-roles">Automatically assign members {{if eq .MaxAutoroles 1}}this role{{else}}these roles (up to {{.MaxAutoroles}}){{end}}</label><br />
+                            <select name="Roles" class="multiselect form-control" multiple="multiple" id="autorole-roles"
+                                data-max-selected="{{.MaxAutoroles}}" data-plugin-multiselect
+                                data-plugin-options='{"nonSelectedText": "None (disabled)"}'>
+                                {{roleOptionsMulti .ActiveGuild.Roles .HighestRole .Autorole.AllRoles}}
                             </select>
+                            {{template "cp_premium_nudge" (dict "IsGuildPremium" .IsGuildPremium "Title" "Assigning multiple autoroles is a premium feature.")}}
                         </div>
                         <div class="form-group">
                             <label for="autorole-duration">Minutes of membership required for role (<b>Disclaimer:</b> Will
@@ -111,6 +114,21 @@
 </fieldset>
 
 <script>
+    $(function () {
+        const $roles = $("#autorole-roles");
+        const max = parseInt($roles.data("max-selected"), 10);
+        $roles.find("option:disabled").attr("data-always-disabled", "");
+
+        function enforceLimit() {
+            const atLimit = $roles.find("option:selected").length >= max;
+            $roles.find("option:not(:selected):not([data-always-disabled])").prop("disabled", atLimit);
+            if ($roles.data("multiselect")) $roles.multiselect("refresh");
+        }
+
+        $roles.on("change", enforceLimit);
+        enforceLimit();
+    });
+
     function toggleOnlyOnJoin(onlyOnJoin) {
         const autoroleDuration = document.getElementById("autorole-duration");
         if (onlyOnJoin.checked) {
