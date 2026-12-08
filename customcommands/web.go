@@ -290,7 +290,7 @@ func setCCFilterTemplateData(templateData web.TemplateData, filter ccListFilter,
 	basePath := fmt.Sprintf("/manage/%d/customcommands/", guildID)
 	templateData["CCFilter"] = filter
 	templateData["CCFilterChips"] = filter.Chips(basePath)
-	templateData["CCFilterTypeOptions"] = ccFilterTypeOptions(filter)
+	templateData["CCFilterTypeColumns"] = ccFilterTypeColumns(filter)
 }
 
 func handleGetCommand(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {

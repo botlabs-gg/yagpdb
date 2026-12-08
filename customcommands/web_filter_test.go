@@ -14,7 +14,7 @@ import (
 func TestCCListFilterFromValues(t *testing.T) {
 	v := url.Values{
 		"q":               {"  hello  "},
-		"type":            {"12", "0", "12", "99", "abc"},
+		"type":            {"12", "0", "12", "99", "abc", "5", "interval_minutes"},
 		"status":          {"disabled"},
 		"last_run_after":  {"2026-11-01"},
 		"last_run_before": {"not-a-date"},
@@ -24,7 +24,7 @@ func TestCCListFilterFromValues(t *testing.T) {
 	if f.Query != "hello" {
 		t.Errorf("Query = %q", f.Query)
 	}
-	if !reflect.DeepEqual(f.Types, []int{0, 12}) {
+	if !reflect.DeepEqual(f.Types, []string{"0", "interval_minutes", "12"}) {
 		t.Errorf("Types = %v", f.Types)
 	}
 	if f.Status != ccFilterStatusDisabled {
@@ -36,7 +36,7 @@ func TestCCListFilterFromValues(t *testing.T) {
 	if !f.LastRunBefore.IsZero() {
 		t.Errorf("LastRunBefore = %v, want zero", f.LastRunBefore)
 	}
-	if !f.Active() || f.ModalCount() != 4 {
+	if !f.Active() || f.ModalCount() != 5 {
 		t.Errorf("Active = %v, ModalCount = %d", f.Active(), f.ModalCount())
 	}
 }
@@ -81,7 +81,7 @@ func TestCCListFilterChipsRemoveOnlyTheirOwnFilter(t *testing.T) {
 func TestCCListFilterQueryMods(t *testing.T) {
 	f := ccListFilterFromValues(url.Values{
 		"q":               {"50%_off"},
-		"type":            {"1", "2"},
+		"type":            {"1", "interval_hours", "2"},
 		"status":          {"enabled"},
 		"last_run_after":  {"2026-01-01"},
 		"last_run_before": {"2026-02-01"},
@@ -92,10 +92,10 @@ func TestCCListFilterQueryMods(t *testing.T) {
 	for _, part := range []string{
 		"guild_id = $1",
 		"text_trigger ILIKE $2 OR name ILIKE $3 OR slash_command_options->>'description' ILIKE $4",
-		`"trigger_type" IN ($5,$6)`,
+		"((trigger_type IN ($5,$6) OR (trigger_type = $7 AND time_trigger_interval % 60 = 0)))",
 		"disabled = false",
-		"last_run >= $7",
-		"last_run < $8",
+		"last_run >= $8",
+		"last_run < $9",
 		"ORDER BY group_id ASC NULLS FIRST, local_id ASC",
 	} {
 		if !strings.Contains(sql, part) {
@@ -104,5 +104,48 @@ func TestCCListFilterQueryMods(t *testing.T) {
 	}
 	if args[1] != `%50\%\_off%` {
 		t.Errorf("search pattern = %v", args[1])
+	}
+}
+
+func TestCCFilterTypeCategoriesCoverEveryTrigger(t *testing.T) {
+	keys := make(map[string]bool)
+	covered := make(map[CommandTriggerType]bool)
+	for _, c := range ccFilterTypeCategories {
+		for _, ft := range c.Types {
+			if keys[ft.Key] {
+				t.Errorf("filter type key %q is used twice", ft.Key)
+			}
+			keys[ft.Key] = true
+			covered[ft.Trigger] = true
+		}
+	}
+	for tt, name := range triggerStrings {
+		if !covered[tt] {
+			t.Errorf("trigger %q is missing from the filter categories", name)
+		}
+	}
+}
+
+func TestCCListFilterIntervalKinds(t *testing.T) {
+	both := ccListFilterFromValues(url.Values{"type": {"interval_minutes", "interval_hours"}})
+	sql, args := queries.BuildQuery(models.CustomCommands(both.queryMods(5)...).Query)
+	want := "((trigger_type = $2 AND time_trigger_interval % 60 = 0) OR (trigger_type = $3 AND time_trigger_interval % 60 <> 0))"
+	if !strings.Contains(sql, want) {
+		t.Errorf("query %q missing %q", sql, want)
+	}
+	if args[1] != int(CommandTriggerInterval) || args[2] != int(CommandTriggerInterval) {
+		t.Errorf("args = %v", args)
+	}
+
+	chips := ccListFilterFromValues(url.Values{"type": {"interval_hours"}}).Chips("/base/")
+	if len(chips) != 1 || chips[0].Label != "Type: Hourly interval" {
+		t.Errorf("chips = %+v", chips)
+	}
+}
+
+func TestCCListFilterDateChipsUseDisplayFormat(t *testing.T) {
+	chips := ccListFilterFromValues(url.Values{"last_run_after": {"2026-11-05"}}).Chips("/base/")
+	if len(chips) != 1 || chips[0].Label != "Last run on or after 05/11/2026" {
+		t.Errorf("chips = %+v", chips)
 	}
 }

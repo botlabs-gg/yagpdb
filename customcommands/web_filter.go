@@ -3,7 +3,6 @@ package customcommands
 import (
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -12,8 +11,9 @@ import (
 )
 
 const (
-	ccFilterDateLayout     = "2006-01-02"
-	ccFilterMaxQueryLength = 100
+	ccFilterDateLayout        = "2006-01-02"
+	ccFilterDisplayDateLayout = "02/01/2006"
+	ccFilterMaxQueryLength    = 100
 
 	ccFilterStatusEnabled  = "enabled"
 	ccFilterStatusDisabled = "disabled"
@@ -21,7 +21,7 @@ const (
 
 type ccListFilter struct {
 	Query         string
-	Types         []int
+	Types         []string
 	Status        string
 	LastRunAfter  time.Time
 	LastRunBefore time.Time
@@ -38,9 +38,65 @@ type ccFilterChip struct {
 }
 
 type ccFilterTypeOption struct {
-	ID       int
+	Key      string
 	Name     string
 	Selected bool
+}
+
+type ccFilterTypeCategory struct {
+	Name    string
+	Options []ccFilterTypeOption
+}
+
+type ccFilterType struct {
+	Key     string
+	Name    string
+	Trigger CommandTriggerType
+	// Extra narrows Trigger further, for trigger types the dashboard shows as several kinds.
+	Extra string
+}
+
+const (
+	ccFilterTypeIntervalHours   = "interval_hours"
+	ccFilterTypeIntervalMinutes = "interval_minutes"
+)
+
+func ccFilterTriggerType(t CommandTriggerType) ccFilterType {
+	return ccFilterType{Key: strconv.Itoa(int(t)), Name: triggerStrings[t], Trigger: t}
+}
+
+// Hourly and minute intervals are both stored in minutes, matching tmplGetCCIntervalTriggerType.
+var ccFilterTypeCategories = []struct {
+	Name   string
+	Column int
+	Types  []ccFilterType
+}{
+	{"Message Content", 0, []ccFilterType{
+		ccFilterTriggerType(CommandTriggerCommand), ccFilterTriggerType(CommandTriggerStartsWith), ccFilterTriggerType(CommandTriggerContains),
+		ccFilterTriggerType(CommandTriggerRegex), ccFilterTriggerType(CommandTriggerExact), ccFilterTriggerType(CommandTriggerReaction),
+	}},
+	{"None", 0, []ccFilterType{ccFilterTriggerType(CommandTriggerNone)}},
+	{"Role", 0, []ccFilterType{ccFilterTriggerType(CommandTriggerRole)}},
+	{"Timed", 1, []ccFilterType{
+		{Key: ccFilterTypeIntervalHours, Name: "Hourly interval", Trigger: CommandTriggerInterval, Extra: "time_trigger_interval % 60 = 0"},
+		{Key: ccFilterTypeIntervalMinutes, Name: "Minute interval", Trigger: CommandTriggerInterval, Extra: "time_trigger_interval % 60 <> 0"},
+		ccFilterTriggerType(CommandTriggerCron),
+	}},
+	{"Interactions", 1, []ccFilterType{
+		ccFilterTriggerType(CommandTriggerSlash), ccFilterTriggerType(CommandTriggerUserContextMenu), ccFilterTriggerType(CommandTriggerMessageContextMenu),
+		ccFilterTriggerType(CommandTriggerComponent), ccFilterTriggerType(CommandTriggerModal),
+	}},
+}
+
+func ccFilterTypeByKey(key string) (ccFilterType, bool) {
+	for _, c := range ccFilterTypeCategories {
+		for _, t := range c.Types {
+			if t.Key == key {
+				return t, true
+			}
+		}
+	}
+	return ccFilterType{}, false
 }
 
 func parseCCListFilter(r *http.Request) ccListFilter {
@@ -56,19 +112,17 @@ func ccListFilterFromValues(v url.Values) ccListFilter {
 		f.Query = f.Query[:ccFilterMaxQueryLength]
 	}
 
-	seen := make(map[int]bool)
-	for _, raw := range v["type"] {
-		t, err := strconv.Atoi(raw)
-		if err != nil || seen[t] {
-			continue
-		}
-		if _, ok := triggerStrings[CommandTriggerType(t)]; !ok {
-			continue
-		}
-		seen[t] = true
-		f.Types = append(f.Types, t)
+	requested := make(map[string]bool)
+	for _, key := range v["type"] {
+		requested[key] = true
 	}
-	sort.Ints(f.Types)
+	for _, c := range ccFilterTypeCategories {
+		for _, t := range c.Types {
+			if requested[t.Key] {
+				f.Types = append(f.Types, t.Key)
+			}
+		}
+	}
 
 	switch s := v.Get("status"); s {
 	case ccFilterStatusEnabled, ccFilterStatusDisabled:
@@ -107,7 +161,7 @@ func (f ccListFilter) ModalCount() int {
 	return n
 }
 
-func (f ccListFilter) HasType(t int) bool {
+func (f ccListFilter) HasType(t string) bool {
 	for _, v := range f.Types {
 		if v == t {
 			return true
@@ -116,14 +170,26 @@ func (f ccListFilter) HasType(t int) bool {
 	return false
 }
 
-func (f ccListFilter) LastRunAfterStr() string  { return formatCCFilterDate(f.LastRunAfter) }
-func (f ccListFilter) LastRunBeforeStr() string { return formatCCFilterDate(f.LastRunBefore) }
+func (f ccListFilter) LastRunAfterStr() string {
+	return formatCCFilterDate(f.LastRunAfter, ccFilterDateLayout)
+}
+func (f ccListFilter) LastRunBeforeStr() string {
+	return formatCCFilterDate(f.LastRunBefore, ccFilterDateLayout)
+}
 
-func formatCCFilterDate(t time.Time) string {
+func (f ccListFilter) LastRunAfterDisplay() string {
+	return formatCCFilterDate(f.LastRunAfter, ccFilterDisplayDateLayout)
+}
+
+func (f ccListFilter) LastRunBeforeDisplay() string {
+	return formatCCFilterDate(f.LastRunBefore, ccFilterDisplayDateLayout)
+}
+
+func formatCCFilterDate(t time.Time, layout string) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.Format(ccFilterDateLayout)
+	return t.Format(layout)
 }
 
 func (f ccListFilter) Params() []ccFilterParam {
@@ -132,7 +198,7 @@ func (f ccListFilter) Params() []ccFilterParam {
 		params = append(params, ccFilterParam{"q", f.Query})
 	}
 	for _, t := range f.Types {
-		params = append(params, ccFilterParam{"type", strconv.Itoa(t)})
+		params = append(params, ccFilterParam{"type", t})
 	}
 	if f.Status != "" {
 		params = append(params, ccFilterParam{"status", f.Status})
@@ -172,7 +238,8 @@ func (f ccListFilter) Chips(basePath string) []ccFilterChip {
 				without.Types = append(without.Types, other)
 			}
 		}
-		chips = append(chips, ccFilterChip{"Type: " + triggerStrings[CommandTriggerType(t)], without.url(basePath)})
+		def, _ := ccFilterTypeByKey(t)
+		chips = append(chips, ccFilterChip{"Type: " + def.Name, without.url(basePath)})
 	}
 	if f.Status != "" {
 		without := f
@@ -186,12 +253,12 @@ func (f ccListFilter) Chips(basePath string) []ccFilterChip {
 	if !f.LastRunAfter.IsZero() {
 		without := f
 		without.LastRunAfter = time.Time{}
-		chips = append(chips, ccFilterChip{"Last run on or after " + f.LastRunAfterStr(), without.url(basePath)})
+		chips = append(chips, ccFilterChip{"Last run on or after " + f.LastRunAfterDisplay(), without.url(basePath)})
 	}
 	if !f.LastRunBefore.IsZero() {
 		without := f
 		without.LastRunBefore = time.Time{}
-		chips = append(chips, ccFilterChip{"Last run before " + f.LastRunBeforeStr(), without.url(basePath)})
+		chips = append(chips, ccFilterChip{"Last run before " + f.LastRunBeforeDisplay(), without.url(basePath)})
 	}
 	return chips
 }
@@ -206,11 +273,27 @@ func (f ccListFilter) queryMods(guildID int64) []qm.QueryMod {
 			pattern, pattern, pattern))
 	}
 	if len(f.Types) > 0 {
-		types := make([]interface{}, len(f.Types))
-		for i, t := range f.Types {
-			types[i] = t
+		var plain []string
+		var clauses []string
+		var args []interface{}
+		for _, key := range f.Types {
+			t, _ := ccFilterTypeByKey(key)
+			if t.Extra == "" {
+				plain = append(plain, "?")
+				args = append(args, int(t.Trigger))
+			}
 		}
-		mods = append(mods, qm.WhereIn("trigger_type IN ?", types...))
+		if len(plain) > 0 {
+			clauses = append(clauses, "trigger_type IN ("+strings.Join(plain, ",")+")")
+		}
+		for _, key := range f.Types {
+			t, _ := ccFilterTypeByKey(key)
+			if t.Extra != "" {
+				clauses = append(clauses, "(trigger_type = ? AND "+t.Extra+")")
+				args = append(args, int(t.Trigger))
+			}
+		}
+		mods = append(mods, qm.Where("("+strings.Join(clauses, " OR ")+")", args...))
 	}
 	switch f.Status {
 	case ccFilterStatusEnabled:
@@ -232,11 +315,14 @@ func escapeLikePattern(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
-func ccFilterTypeOptions(f ccListFilter) []ccFilterTypeOption {
-	options := make([]ccFilterTypeOption, 0, len(triggerStrings))
-	for t, name := range triggerStrings {
-		options = append(options, ccFilterTypeOption{ID: int(t), Name: name, Selected: f.HasType(int(t))})
+func ccFilterTypeColumns(f ccListFilter) [][]ccFilterTypeCategory {
+	columns := make([][]ccFilterTypeCategory, 2)
+	for _, c := range ccFilterTypeCategories {
+		category := ccFilterTypeCategory{Name: c.Name}
+		for _, t := range c.Types {
+			category.Options = append(category.Options, ccFilterTypeOption{Key: t.Key, Name: t.Name, Selected: f.HasType(t.Key)})
+		}
+		columns[c.Column] = append(columns[c.Column], category)
 	}
-	sort.Slice(options, func(i, j int) bool { return options[i].Name < options[j].Name })
-	return options
+	return columns
 }

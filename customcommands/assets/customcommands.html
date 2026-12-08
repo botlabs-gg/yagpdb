@@ -217,9 +217,34 @@
     }
 
     .cc-filter-types {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-        gap: 2px 12px;
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 16px;
+    }
+
+    .cc-filter-column {
+        flex: 1 1 220px;
+        min-width: 0;
+    }
+
+    .cc-filter-category {
+        padding-bottom: 10px;
+    }
+
+    .cc-filter-category.cc-filter-single {
+        padding-bottom: 4px;
+    }
+
+    .cc-filter-category label {
+        display: block;
+    }
+
+    .cc-filter-category-options {
+        padding-left: 20px;
+    }
+
+    .cc-filter-category > label {
+        font-weight: 600 !important;
     }
 
     .cc-filter-types label,
@@ -426,10 +451,27 @@
         <div class="card-body">
             <p class="text-muted">Filters apply across all groups. A command has to match every filter you set.</p>
             <div class="form-group">
-                <label class="d-block"><strong>Trigger type</strong> <small class="text-muted">(any of the selected, none selected means all types)</small></label>
+                <label class="d-block"><strong>Trigger type</strong> <small class="text-muted">(matches any checked type, leave all unchecked to include every type)</small></label>
                 <div class="cc-filter-types">
-                    {{range .CCFilterTypeOptions}}
-                    <label><input type="checkbox" name="type" value="{{.ID}}" {{if .Selected}}checked{{end}}> {{.Name}}</label>
+                    {{range .CCFilterTypeColumns}}
+                    <div class="cc-filter-column">
+                        {{range .}}
+                        {{if eq (len .Options) 1}}
+                        <div class="cc-filter-category cc-filter-single">
+                            {{with index .Options 0}}<label><input type="checkbox" name="type" value="{{.Key}}" {{if .Selected}}checked{{end}}> {{.Name}}</label>{{end}}
+                        </div>
+                        {{else}}
+                        <div class="cc-filter-category">
+                            <label><input type="checkbox" class="cc-filter-category-toggle"> {{.Name}}</label>
+                            <div class="cc-filter-category-options">
+                                {{range .Options}}
+                                <label><input type="checkbox" name="type" value="{{.Key}}" {{if .Selected}}checked{{end}}> {{.Name}}</label>
+                                {{end}}
+                            </div>
+                        </div>
+                        {{end}}
+                        {{end}}
+                    </div>
                     {{end}}
                 </div>
             </div>
@@ -571,11 +613,32 @@
         ccApplyFilters();
     });
 
+    function ccSyncCategoryToggles() {
+        $('#cc-filter-form .cc-filter-category').each(function () {
+            var types = $(this).find('input[name=type]');
+            var checked = types.filter(':checked').length;
+            $(this).find('.cc-filter-category-toggle')
+                .prop('checked', checked === types.length)
+                .prop('indeterminate', checked > 0 && checked < types.length);
+        });
+    }
+
+    $('#cc-filter-form').on('change', '.cc-filter-category-toggle', function () {
+        $(this).closest('.cc-filter-category').find('input[name=type]').prop('checked', this.checked);
+    }).on('change', 'input[name=type]', ccSyncCategoryToggles);
+
+    $('#cc-filter-form').on('reset', function () {
+        setTimeout(ccSyncCategoryToggles);
+    });
+
+    ccSyncCategoryToggles();
+
     $('#cc-filter-reset').on('click', function () {
         var form = document.getElementById('cc-filter-form');
         $(form).find('input[name=type]').prop('checked', false);
         $(form).find('input[name=status][value=""]').prop('checked', true);
         $(form).find('input[type=date]').val('');
+        ccSyncCategoryToggles();
     });
 
     // Register the custom language
