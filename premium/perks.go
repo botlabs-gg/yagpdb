@@ -46,6 +46,7 @@ var limits = []*Limit{
 	{"Soundboard", "fas fa-volume-up", "50", "250", "soundboard"},
 	{"RSS feeds", "fas fa-rss", "2", "10", "rss"},
 	{"Voice roles", "fas fa-microphone", "1", "10", "voiceroles"},
+	{"Autoroles", "fas fa-user-plus", "1", "5", "autorole"},
 	{"CC length", "fas fa-file-alt", "10k", "20k", "custom_commands"},
 	{"Role-change CCs", "fas fa-user-tag", "1", "5", "custom_commands"},
 	{"Slash-command CCs", "fas fa-slash", "10", "50", "custom_commands"},
