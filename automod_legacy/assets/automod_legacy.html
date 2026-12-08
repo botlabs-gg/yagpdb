@@ -273,9 +273,10 @@
 <hr />
 
 <div class="form-group">
-    <label for="IgnoreRole">Ignore role:</label>
-    <select id="channel" class="form-control" name="{{.Name}}.IgnoreRole">
-        {{roleOptions .Guild.Roles nil .Rule.IgnoreRole "None"}}
+    <label for="IgnoreRoles">Ignore roles:</label>
+    <select name="{{.Name}}.IgnoreRoles" class="multiselect" multiple="multiple" id="{{.Name}}-ignore-roles"
+        data-plugin-multiselect>
+        {{roleOptionsMulti .Guild.Roles nil (.Rule.IgnoreRolesParsed)}}
     </select>
 </div>
 

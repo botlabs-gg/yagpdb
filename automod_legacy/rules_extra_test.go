@@ -1,6 +1,7 @@
 package automod_legacy
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -56,5 +57,18 @@ func TestTimeoutDurationDefault(t *testing.T) {
 	}
 	if got := (BaseRule{TimeoutDuration: 60}).GetTimeoutDuration(); got != time.Hour {
 		t.Errorf("got %v, want 1h", got)
+	}
+}
+
+func TestIgnoreRolesParsedMergesLegacyRole(t *testing.T) {
+	rule := BaseRule{IgnoreRole: "10", IgnoreRoles: []string{"20", "10", "", "bad", "30"}}
+	got := rule.IgnoreRolesParsed()
+	want := []int64{10, 20, 30}
+	if !slices.Equal(got, want) {
+		t.Fatalf("IgnoreRolesParsed() = %v, want %v", got, want)
+	}
+
+	if got := (BaseRule{}).IgnoreRolesParsed(); len(got) != 0 {
+		t.Fatalf("empty rule IgnoreRolesParsed() = %v, want empty", got)
 	}
 }
