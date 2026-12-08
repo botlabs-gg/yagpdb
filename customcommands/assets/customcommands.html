@@ -166,6 +166,81 @@
         display: none;
     }
 
+    .cc-filter-bar {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .cc-filter-bar .input-group {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+    }
+
+    .cc-filter-bar > .btn {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        white-space: nowrap;
+    }
+
+    .cc-filter-count {
+        margin-left: 4px;
+    }
+
+    .cc-filter-active {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 12px;
+    }
+
+    .cc-filter-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: .85em;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .cc-filter-chip:hover,
+    .cc-filter-chip:focus {
+        color: #fff;
+        text-decoration: none;
+        opacity: .85;
+    }
+
+    .cc-filter-types {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 2px 12px;
+    }
+
+    .cc-filter-types label,
+    .cc-filter-status label {
+        font-weight: normal;
+        margin: 0;
+    }
+
+    .cc-filter-status {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+    }
+
+    .cc-title-meta {
+        display: block;
+        margin-top: 2px;
+        font-size: .75em;
+        opacity: .75;
+    }
+
     @media (max-width: 767px) {
         .cc-group-toggle {
             display: inline-block;
@@ -184,14 +259,20 @@
 
 {{template "cp_alerts" .}}
 
+{{$filtering := .CCFilter.Active}}
 <!-- Nav -->
 <div class="row">
     <div class="col">
         <!-- Nav tabs -->
         <div class="tabs">
             <ul class="nav nav-tabs">
-                <li class="nav-item {{if and (not .CurrentCommandGroup)}}active{{end}}">
-                    <a data-partial-load="true" class="nav-link show {{if not .CurrentCommandGroup}}active{{end}}"
+                {{if $filtering}}
+                <li class="nav-item active">
+                    <span class="nav-link show active"><i class="fas fa-filter mr-1"></i>Filter results</span>
+                </li>
+                {{end}}
+                <li class="nav-item {{if and (not .CurrentCommandGroup) (not $filtering)}}active{{end}}">
+                    <a data-partial-load="true" class="nav-link show {{if and (not .CurrentCommandGroup) (not $filtering)}}active{{end}}"
                         href="/manage/{{.ActiveGuild.ID}}/customcommands/">Ungrouped</a>
                 </li>
                 {{$dot := .}}
@@ -214,7 +295,9 @@
             <!-- Tab panes -->
             <div class="tab-content">
                 <div class="tab-pane active">
-                    {{if not .CurrentCommandGroup}}
+                    {{if $filtering}}
+                    <p>Showing commands from all groups that match every active filter. Pick a group tab to go back to browsing by group.</p>
+                    {{else if not .CurrentCommandGroup}}
                     <p>Create a new group to put allowed/denied roles/channels on multiple commands at the same time, as well as keeping things organized.</p>
                     {{else}}
                     <form class="form-horizontal cc-group" method="post"
@@ -306,6 +389,86 @@
     </div>
 </div>
 
+<form id="cc-search-form" class="cc-filter-bar no-unsaved-popup" role="search">
+    <div class="input-group">
+        <input type="search" id="cc-filter-q" class="form-control" maxlength="100" value="{{.CCFilter.Query}}"
+            placeholder="Search all groups by trigger, name or description" aria-label="Search custom commands">
+        <div class="input-group-append">
+            <button type="submit" class="btn btn-primary" aria-label="Search"><i class="fas fa-search"></i></button>
+        </div>
+    </div>
+    <a class="btn {{if .CCFilter.ModalCount}}btn-primary{{else}}btn-default{{end}} modal-basic" href="#cc-filter-modal"
+        title="Filter custom commands" aria-label="Filters{{if .CCFilter.ModalCount}}, {{.CCFilter.ModalCount}} active{{end}}">
+        <i class="fas fa-filter"></i><span class="d-none d-sm-inline ml-1">Filters</span>
+        {{if .CCFilter.ModalCount}}<span class="badge badge-light cc-filter-count">{{.CCFilter.ModalCount}}</span>{{end}}
+    </a>
+</form>
+
+{{if $filtering}}
+<div class="cc-filter-active" aria-live="polite">
+    <span><strong>{{len .CustomCommands}}</strong> matching command{{if ne (len .CustomCommands) 1}}s{{end}}. Active filters:</span>
+    {{range .CCFilterChips}}
+    <a class="cc-filter-chip bg-primary text-white" data-partial-load="true" href="{{.RemoveURL}}" title="Remove this filter"
+        aria-label="Remove filter {{.Label}}">{{.Label}} <i class="fas fa-times"></i></a>
+    {{end}}
+    <a class="ml-1" data-partial-load="true" href="/manage/{{.ActiveGuild.ID}}/customcommands/">Clear all</a>
+</div>
+{{if not .CustomCommands}}
+<div class="alert alert-default">No custom commands match these filters.</div>
+{{end}}
+{{end}}
+
+<div id="cc-filter-modal" class="modal-block modal-block-primary mfp-hide">
+    <form id="cc-filter-form" class="card no-unsaved-popup">
+        <header class="card-header">
+            <h2 class="card-title">Filter custom commands</h2>
+        </header>
+        <div class="card-body">
+            <p class="text-muted">Filters apply across all groups. A command has to match every filter you set.</p>
+            <div class="form-group">
+                <label class="d-block"><strong>Trigger type</strong> <small class="text-muted">(any of the selected, none selected means all types)</small></label>
+                <div class="cc-filter-types">
+                    {{range .CCFilterTypeOptions}}
+                    <label><input type="checkbox" name="type" value="{{.ID}}" {{if .Selected}}checked{{end}}> {{.Name}}</label>
+                    {{end}}
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="d-block"><strong>Status</strong></label>
+                <div class="cc-filter-status">
+                    <label><input type="radio" name="status" value="" {{if not .CCFilter.Status}}checked{{end}}> Any</label>
+                    <label><input type="radio" name="status" value="enabled" {{if eq .CCFilter.Status "enabled"}}checked{{end}}> Enabled</label>
+                    <label><input type="radio" name="status" value="disabled" {{if eq .CCFilter.Status "disabled"}}checked{{end}}> Disabled</label>
+                </div>
+            </div>
+            <div class="form-group row mb-1">
+                <div class="col-12 col-sm-6 mb-2 mb-sm-0">
+                    <label for="cc-filter-last-run-after"><strong>Last run on or after</strong></label>
+                    <input type="date" class="form-control" id="cc-filter-last-run-after" name="last_run_after" value="{{.CCFilter.LastRunAfterStr}}">
+                </div>
+                <div class="col-12 col-sm-6">
+                    <label for="cc-filter-last-run-before"><strong>Last run before</strong></label>
+                    <input type="date" class="form-control" id="cc-filter-last-run-before" name="last_run_before" value="{{.CCFilter.LastRunBeforeStr}}">
+                </div>
+            </div>
+            <small class="text-muted">Dates are in UTC. Commands that have never run are left out when a date is set.</small>
+        </div>
+        <footer class="card-footer">
+            <div class="row">
+                <div class="col-12 col-sm-4 mb-2 mb-sm-0">
+                    <button type="button" class="btn btn-default btn-block" id="cc-filter-reset">Reset</button>
+                </div>
+                <div class="col-6 col-sm-4">
+                    <button type="button" class="btn btn-default btn-block modal-dismiss" onclick="this.form.reset()">Cancel</button>
+                </div>
+                <div class="col-6 col-sm-4">
+                    <button type="submit" class="btn btn-primary btn-block">Apply</button>
+                </div>
+            </div>
+        </footer>
+    </form>
+</div>
+
 <div class="accordion accordion-primary" id="accordion" role="tablist">
     {{$guild := .ActiveGuild.ID}}
     {{$g := .ActiveGuild}}
@@ -325,9 +488,16 @@
                         {{if .Name.Valid}}{{.Name.String}}{{end}}{{if and .Name.Valid (eq .TriggerType 5 9)}} · {{end}}{{if eq .TriggerType 5 9}}Next run <span class="cc-text-next-run-span">{{.NextRun.Time.UTC.Format "2006-01-02 15:04:05 MST"}}</span>{{end}}
                     </span>
                     {{end}}
+                    {{if $filtering}}
+                    <span class="cc-title-meta">
+                        <i class="fas fa-folder"></i> {{if .GroupID.Valid}}{{index $dot.CCGroupNames .GroupID.Int64}}{{else}}Ungrouped{{end}}
+                        · {{if .LastRun.Valid}}Last run {{.LastRun.Time.UTC.Format "2006-01-02 15:04:05 MST"}}{{else}}Never run{{end}}
+                    </span>
+                    {{end}}
                 </a>
             </h2>
             <form class="cc-toggle no-unsaved-popup" method="post" action="/manage/{{$guild}}/customcommands/commands/{{.LocalID}}/{{if .Disabled}}enable{{else}}disable{{end}}" data-async-form>
+                {{range $dot.CCFilter.Params}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
                 <input type="checkbox" class="tgl tgl-flat" id="cc-enabled-{{.LocalID}}" {{if not .Disabled}}checked{{end}} onchange="$(this.form).submit()">
                 <label for="cc-enabled-{{.LocalID}}" class="tgl-btn" tabindex="0" role="switch" aria-checked="{{if .Disabled}}false{{else}}true{{end}}"
                     aria-label="Custom command #{{.LocalID}} enabled" title="{{if .Disabled}}Enable{{else}}Disable{{end}} this custom command"
@@ -335,6 +505,7 @@
                 <span class="cc-toggle-text" aria-hidden="true">{{if .Disabled}}Disabled{{else}}Enabled{{end}}</span>
             </form>
             <form class="cc-actions" method="post" action="/manage/{{$guild}}/customcommands/commands/{{.LocalID}}/update" data-async-form>
+                {{range $dot.CCFilter.Params}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
                 {{if and (eq .TriggerType 5) (not .Disabled) }}
                 <button type="submit" class="btn btn-secondary" title="This will trigger this custom command immediately" aria-label="Run now"
                     formaction="/manage/{{$guild}}/customcommands/commands/{{.LocalID}}/run_now" data-async-form-alertsonly><i class="fas fa-play"></i><span class="d-none d-md-inline ml-1">Run now</span></button>
@@ -370,6 +541,42 @@
       window.location.search = '';
     }
   })
+
+    function ccFilterKey(params) {
+        return ['q', 'type', 'status', 'last_run_after', 'last_run_before'].map(function (name) {
+            return name + '=' + params.getAll(name).map(function (v) { return v.trim(); }).filter(Boolean).sort().join(',');
+        }).join('&');
+    }
+
+    function ccApplyFilters() {
+        var params = new URLSearchParams();
+        var q = $('#cc-filter-q').val().trim();
+        if (q) params.append('q', q);
+        var form = document.getElementById('cc-filter-form');
+        $(form).find('input[name=type]:checked').each(function () { params.append('type', this.value); });
+        var status = $(form).find('input[name=status]:checked').val();
+        if (status) params.append('status', status);
+        ['last_run_after', 'last_run_before'].forEach(function (name) {
+            var v = form.elements[name].value;
+            if (v) params.append(name, v);
+        });
+        var qs = params.toString();
+        $.magnificPopup.close();
+        if (ccFilterKey(params) === ccFilterKey(new URLSearchParams(window.location.search))) return;
+        navigate('/manage/{{.ActiveGuild.ID}}/customcommands/' + (qs ? '?' + qs : ''), 'GET', null, true);
+    }
+
+    $('#cc-search-form, #cc-filter-form').on('submit', function (e) {
+        e.preventDefault();
+        ccApplyFilters();
+    });
+
+    $('#cc-filter-reset').on('click', function () {
+        var form = document.getElementById('cc-filter-form');
+        $(form).find('input[name=type]').prop('checked', false);
+        $(form).find('input[name=status][value=""]').prop('checked', true);
+        $(form).find('input[type=date]').val('');
+    });
 
     // Register the custom language
     // its based off markdown with custom stuff in tags

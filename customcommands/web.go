@@ -272,7 +272,25 @@ func handleCommands(w http.ResponseWriter, r *http.Request) (web.TemplateData, e
 	templateData["HLJSBuiltins"] = " " + strings.Join(yagtemplate.AllFuncNames(), " ")
 	updateTemplateWithCountData(int(count), templateData, ctx)
 
+	filter := parseCCListFilter(r)
+	setCCFilterTemplateData(templateData, filter, activeGuild.ID)
+	if filter.Active() {
+		commands, err := models.CustomCommands(filter.queryMods(activeGuild.ID)...).AllG(ctx)
+		if err != nil {
+			return templateData, err
+		}
+		templateData["CustomCommands"] = commands
+		groupID = 0
+	}
+
 	return serveGroupSelected(r, templateData, groupID, activeGuild.ID)
+}
+
+func setCCFilterTemplateData(templateData web.TemplateData, filter ccListFilter, guildID int64) {
+	basePath := fmt.Sprintf("/manage/%d/customcommands/", guildID)
+	templateData["CCFilter"] = filter
+	templateData["CCFilterChips"] = filter.Chips(basePath)
+	templateData["CCFilterTypeOptions"] = ccFilterTypeOptions(filter)
 }
 
 func handleGetCommand(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
@@ -353,6 +371,7 @@ func handleGetCommandsGroup(w http.ResponseWriter, r *http.Request) (web.Templat
 	}
 
 	updateTemplateWithCountData(int(count), templateData, ctx)
+	setCCFilterTemplateData(templateData, ccListFilter{}, activeGuild.ID)
 
 	return serveGroupSelected(r, templateData, groupID, activeGuild.ID)
 }
@@ -426,6 +445,12 @@ func serveGroupSelected(r *http.Request, templateData web.TemplateData, groupID 
 	}
 
 	templateData["CommandGroups"] = commandsGroups
+
+	groupNames := make(map[int64]string, len(commandsGroups))
+	for _, g := range commandsGroups {
+		groupNames[g.ID] = g.Name
+	}
+	templateData["CCGroupNames"] = groupNames
 
 	return templateData, nil
 }
