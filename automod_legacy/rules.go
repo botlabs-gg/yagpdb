@@ -55,7 +55,8 @@ type BaseRule struct {
 	KickAfter       int `valid:"0,1000"`
 	BanAfter        int `valid:"0,1000"`
 
-	IgnoreRole     string   `valid:"role,true"`
+	IgnoreRole     string   `json:",omitempty" valid:"role,true"`
+	IgnoreRoles    []string `valid:"role,true"`
 	IgnoreChannels []string `valid:"channel,false"`
 }
 
@@ -88,9 +89,16 @@ func (r BaseRule) GetTimeoutDuration() time.Duration {
 	return time.Duration(r.TimeoutDuration) * time.Minute
 }
 
-func (r BaseRule) IgnoreRoleInt() int64 {
-	ir, _ := strconv.ParseInt(r.IgnoreRole, 10, 64)
-	return ir
+func (r BaseRule) IgnoreRolesParsed() []int64 {
+	result := make([]int64, 0, len(r.IgnoreRoles)+1)
+	for _, str := range append([]string{r.IgnoreRole}, r.IgnoreRoles...) {
+		parsed, err := strconv.ParseInt(str, 10, 64)
+		if err == nil && parsed != 0 && !slices.Contains(result, parsed) {
+			result = append(result, parsed)
+		}
+	}
+
+	return result
 }
 
 func (r BaseRule) IgnoreChannelsParsed() []int64 {
@@ -148,13 +156,7 @@ func (r BaseRule) ShouldIgnore(cs *dstate.ChannelState, evt *discordgo.Message, 
 		return true
 	}
 
-	for _, role := range ms.Member.Roles {
-		if r.IgnoreRoleInt() == role {
-			return true
-		}
-	}
-
-	return false
+	return common.ContainsInt64SliceOneOf(r.IgnoreRolesParsed(), ms.Member.Roles)
 }
 
 type SpamRule struct {
