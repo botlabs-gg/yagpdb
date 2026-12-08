@@ -76,8 +76,8 @@ var (
 func getExcludedRoleIDs(guildID int64) []int64 {
 	var excluded []int64
 
-	if autoroleConfig, err := autorole.GetAutoroleConfig(guildID); err == nil && autoroleConfig.Role != 0 {
-		excluded = append(excluded, autoroleConfig.Role)
+	if autoroleConfig, err := autorole.GetAutoroleConfig(guildID); err == nil {
+		excluded = append(excluded, autoroleConfig.AllRoles()...)
 	}
 
 	if modConfig, err := moderation.FetchConfig(guildID); err == nil && modConfig.MuteRole != 0 {

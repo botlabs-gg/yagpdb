@@ -13,11 +13,13 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/commands"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2"
 	scheduledEventsModels "github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2/models"
 	"github.com/botlabs-gg/yagpdb/v2/lib/dcmd"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/moderation"
+	"github.com/botlabs-gg/yagpdb/v2/premium"
 	"github.com/mediocregopher/radix/v3"
 )
 
@@ -47,6 +49,28 @@ func (p *Plugin) BotInit() {
 
 func (p *Plugin) StopBot(wg *sync.WaitGroup) {
 	wg.Done()
+}
+
+var _ premium.RemovedPremiumGuildListener = (*Plugin)(nil)
+
+func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
+	config, err := GetAutoroleConfig(guildID)
+	if err != nil {
+		return err
+	}
+
+	if len(config.AdditionalRoles) == 0 {
+		return nil
+	}
+
+	config.AdditionalRoles = nil
+	err = common.SetRedisJson(KeyGeneral(guildID), config)
+	if err != nil {
+		return err
+	}
+
+	pubsub.EvictCacheSet(configCache, guildID)
+	return nil
 }
 
 var roleCommands = []*commands.YAGCommand{
@@ -135,7 +159,7 @@ func assignRoleAfterScreening(config *AutoroleConfig, evt *eventsystem.EventData
 	}
 
 	if (config.RequiredDuration < 1 || config.OnlyOnJoin || configDuration <= memberDuration) && config.CanAssignTo(member.Roles, memberJoinedAt) {
-		_, retry, err = assignRole(config, member.GuildID, member.User.ID)
+		_, retry, err = assignRole(config, member.GuildID, member.User.ID, member.Roles, true)
 		return retry, err
 	}
 
@@ -169,19 +193,61 @@ func onMemberJoin(evt *eventsystem.EventData) (retry bool, err error) {
 	return assignRoleAfterScreening(config, evt, addEvt.Member)
 }
 
-func assignRole(config *AutoroleConfig, guildID int64, targetID int64) (disabled bool, retry bool, err error) {
+// rolesFromEvent must only be true when currentRoles came straight from a gateway event, since the batched edit replaces the member's whole role list
+func assignRole(config *AutoroleConfig, guildID int64, targetID int64, currentRoles []int64, rolesFromEvent bool) (disabled bool, retry bool, err error) {
+	missing := config.MissingRoles(currentRoles)
+	if len(missing) == 0 {
+		return false, false, nil
+	}
+
 	analytics.RecordActiveUnit(guildID, &Plugin{}, "assigned_role")
-	err = common.BotSession.GuildMemberRoleAdd(guildID, targetID, config.Role)
-	if err != nil {
+
+	if rolesFromEvent && len(missing) > 1 {
+		newRoles := make([]string, 0, len(currentRoles)+len(missing))
+		for _, r := range slices.Concat(currentRoles, missing) {
+			newRoles = append(newRoles, discordgo.StrID(r))
+		}
+
+		err = common.BotSession.GuildMemberEdit(guildID, targetID, newRoles)
+		if err == nil {
+			return false, false, nil
+		}
+
+		switch code, _ := common.DiscordError(err); code {
+		case discordgo.ErrCodeUnknownMember:
+			logger.WithError(err).Error("Unknown member when trying to assign roles")
+			return false, false, nil
+		case discordgo.ErrCodeMissingPermissions, discordgo.ErrCodeMissingAccess, discordgo.ErrCodeUnknownRole:
+			// The batched edit doesn't say which role failed, so add them one by one to find and prune it
+		default:
+			return false, bot.CheckDiscordErrRetry(err), err
+		}
+	}
+
+	for _, roleID := range missing {
+		err = common.BotSession.GuildMemberRoleAdd(guildID, targetID, roleID)
+		if err == nil {
+			continue
+		}
+
 		switch code, _ := common.DiscordError(err); code {
 		case discordgo.ErrCodeUnknownMember:
 			logger.WithError(err).Error("Unknown member when trying to assign role")
+			return false, false, nil
 		case discordgo.ErrCodeMissingPermissions, discordgo.ErrCodeMissingAccess, discordgo.ErrCodeUnknownRole:
-			logger.WithError(err).Warn("disabling autorole from error")
 			cop := *config
-			cop.Role = 0
+			if roleID == config.Role {
+				logger.WithError(err).Warn("disabling autorole from error")
+				cop.Role = 0
+				saveGeneral(guildID, &cop)
+				return true, false, nil
+			}
+
+			logger.WithError(err).WithField("role", roleID).Warn("removing additional autorole role from error")
+			cop.AdditionalRoles = slices.DeleteFunc(slices.Clone(config.AdditionalRoles), func(r int64) bool { return r == roleID })
 			saveGeneral(guildID, &cop)
-			return true, false, nil
+			config = &cop
+			err = nil
 		default:
 			return false, bot.CheckDiscordErrRetry(err), err
 		}
@@ -305,8 +371,7 @@ func iterateGuildChunkMembers(guildID int64, config *AutoroleConfig, chunk *disc
 			continue
 		}
 
-		// already has role
-		if slices.Contains(m.Roles, config.Role) {
+		if len(config.MissingRoles(m.Roles)) == 0 {
 			continue
 		}
 
@@ -368,7 +433,7 @@ func handleAssignFullScanRole(guildID int64, config *AutoroleConfig, rolesAssign
 		if ms.User.Bot && config.IgnoreBots {
 			continue
 		}
-		disabled, _, err := assignRole(config, guildID, ms.User.ID)
+		disabled, _, err := assignRole(config, guildID, ms.User.ID, ms.Member.Roles, false)
 		if err != nil {
 			logger.WithError(err).WithField("user", ms.User.ID).WithField("guild", guildID).Error("failed adding autorole role")
 		}
@@ -486,7 +551,7 @@ func handleAssignRole(evt *scheduledEventsModels.ScheduledEvent, data any) (retr
 
 	go analytics.RecordActiveUnit(evt.GuildID, &Plugin{}, "assigned_role")
 
-	_, retry, err = assignRole(config, evt.GuildID, dataCast.UserID)
+	_, retry, err = assignRole(config, evt.GuildID, dataCast.UserID, member.Member.Roles, false)
 	return retry, err
 }
 
@@ -536,7 +601,7 @@ func handleGuildMemberUpdate(evt *eventsystem.EventData) (retry bool, err error)
 		return false, nil
 	}
 
-	if slices.Contains(update.Member.Roles, config.Role) {
+	if len(config.MissingRoles(update.Member.Roles)) == 0 {
 		return false, nil
 	}
 
@@ -561,6 +626,6 @@ func handleGuildMemberUpdate(evt *eventsystem.EventData) (retry bool, err error)
 	go analytics.RecordActiveUnit(update.GuildID, &Plugin{}, "assigned_role")
 
 	// if we branched here then all the checks passed and they should be assigned the role
-	_, retry, err = assignRole(config, update.GuildID, update.User.ID)
+	_, retry, err = assignRole(config, update.GuildID, update.User.ID, update.Member.Roles, true)
 	return retry, err
 }

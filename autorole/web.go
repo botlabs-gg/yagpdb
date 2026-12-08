@@ -6,7 +6,9 @@ import (
 	"html"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/common"
@@ -25,9 +27,47 @@ var PageHTML string
 
 type Form struct {
 	AutoroleConfig `valid:"traverse"`
+	Roles          []int64 `valid:"role,true"`
 }
 
 var _ web.SimpleConfigSaver = (*Form)(nil)
+var _ web.CustomValidator = (*Form)(nil)
+
+func (f *Form) Validate(tmpl web.TemplateData, guildID int64) bool {
+	roles := slices.DeleteFunc(f.Roles, func(r int64) bool { return r == 0 })
+	if len(roles) > 1 {
+		isPremium, err := premium.IsGuildPremium(guildID)
+		if err != nil {
+			tmpl.AddAlerts(web.ErrorAlert("Failed checking premium status, try again"))
+			return false
+		}
+
+		if !isPremium {
+			tmpl.AddAlerts(web.ErrorAlert("Assigning multiple autoroles is a premium feature"))
+			return false
+		}
+
+		if len(roles) > MaxAutorolesPremium {
+			tmpl.AddAlerts(web.ErrorAlert(fmt.Sprintf("You can assign at most %d autoroles", MaxAutorolesPremium)))
+			return false
+		}
+
+		if current, err := GetAutoroleConfig(guildID); err == nil {
+			if i := slices.Index(roles, current.Role); i > 0 {
+				roles[0], roles[i] = roles[i], roles[0]
+			}
+		}
+	}
+
+	f.Role = 0
+	f.AdditionalRoles = nil
+	if len(roles) > 0 {
+		f.Role = roles[0]
+		f.AdditionalRoles = roles[1:]
+	}
+
+	return true
+}
 
 var (
 	panelLogKeyUpdatedSettings = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "autorole_settings_updated", FormatString: "Updated autorole settings"})
@@ -114,6 +154,10 @@ func handleGetAutoroleMainPage(w http.ResponseWriter, r *http.Request) any {
 	common.RedisPool.Do(radix.Cmd(&proc, "GET", KeyProcessing(activeGuild.ID)))
 	tmpl["Processing"] = proc
 	tmpl["ProcessingETA"] = int(proc / 60)
+	tmpl["MaxAutoroles"] = 1
+	if premium.ContextPremium(ctx) {
+		tmpl["MaxAutoroles"] = MaxAutorolesPremium
+	}
 
 	return tmpl
 
@@ -175,10 +219,16 @@ func (p *Plugin) LoadServerHomeWidget(w http.ResponseWriter, r *http.Request) (w
 	enabledDisabled := ""
 	autoroleRole := "none"
 
-	if role := ag.GetRole(general.Role); role != nil {
+	if ag.GetRole(general.Role) != nil {
 		templateData["WidgetEnabled"] = true
 		enabledDisabled = web.EnabledDisabledSpanStatus(true)
-		autoroleRole = html.EscapeString(role.Name)
+		var names []string
+		for _, roleID := range general.AllRoles() {
+			if role := ag.GetRole(roleID); role != nil {
+				names = append(names, html.EscapeString(role.Name))
+			}
+		}
+		autoroleRole = strings.Join(names, ", ")
 	} else {
 		templateData["WidgetDisabled"] = true
 		enabledDisabled = web.EnabledDisabledSpanStatus(false)
