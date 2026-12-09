@@ -109,7 +109,7 @@ func (s *Session) RequestWithBucket(method, urlStr, contentType string, b []byte
 		}
 
 		if err != nil {
-			s.log(LogError, "Request error, retrying: %v", err)
+			s.log(LogError, "Request error, retrying (%s %s, attempt %d): %v", method, redactRequestURL(urlStr), i+1, err)
 		}
 
 		if ratelimited {
@@ -121,6 +121,16 @@ func (s *Session) RequestWithBucket(method, urlStr, contentType string, b []byte
 	}
 
 	return
+}
+
+// redactRequestURL strips the query and the tokens webhook and interaction urls carry, so the url can be logged.
+func redactRequestURL(urlStr string) string {
+	path, _, _ := strings.Cut(strings.TrimPrefix(urlStr, EndpointAPI), "?")
+	parts := strings.Split(path, "/")
+	if len(parts) > 2 && (parts[0] == "webhooks" || parts[0] == "interactions") {
+		parts[2] = "<token>"
+	}
+	return strings.Join(parts, "/")
 }
 
 type CtxKey int
