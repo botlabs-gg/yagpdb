@@ -22,9 +22,9 @@ var (
 )
 
 const (
-	GuildMaxFeeds               = 15
-	GuildMaxEnabledFeeds        = 3
-	GuildMaxEnabledFeedsPremium = 15
+	GuildMaxFeeds               = 25
+	GuildMaxEnabledFeeds        = 5
+	GuildMaxEnabledFeedsPremium = 25
 )
 
 func MaxFeedsForContext(ctx context.Context) int {

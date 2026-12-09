@@ -38,8 +38,8 @@ var (
 const testPostCount = 3
 
 const (
-	GuildMaxRSSFeedsFree    = 2
-	GuildMaxRSSFeedsPremium = 10
+	GuildMaxRSSFeedsFree    = 5
+	GuildMaxRSSFeedsPremium = 25
 )
 
 func MaxRSSFeedsForContext(ctx context.Context) int {
