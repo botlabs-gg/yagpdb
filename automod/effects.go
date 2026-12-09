@@ -821,7 +821,7 @@ type SendChannelMessageEffectData struct {
 	CustomReason string `valid:",0,280,trimspace"`
 	Duration     int    `valid:",0,3600,trimspace"`
 	PingUser     bool
-	LogChannel   int64
+	LogChannel   int64 `valid:"channel,true"`
 }
 
 type SendChannelMessageEffect struct{}
@@ -914,6 +914,10 @@ func (send *SendChannelMessageEffect) Apply(ctxData *TriggeredRuleData, settings
 		logChannel = ctxData.CS.ID
 	}
 
+	if ctxData.GS.GetChannelOrThread(logChannel) == nil {
+		return nil
+	}
+
 	message, err := common.BotSession.ChannelMessageSendComplex(logChannel, msgSend)
 	if err != nil {
 		logger.WithError(err).Error("Failed to send message for AutomodV2")
@@ -933,7 +937,7 @@ func (send *SendChannelMessageEffect) MergeDuplicates(data []any) any {
 
 type SendModeratorAlertMessageData struct {
 	CustomMessage string `valid:",0,280,trimspace"`
-	LogChannel    int64
+	LogChannel    int64  `valid:"channel,true"`
 }
 
 type SendModeratorAlertMessageEffect struct{}
@@ -1032,6 +1036,10 @@ func (send *SendModeratorAlertMessageEffect) Apply(ctxData *TriggeredRuleData, s
 		logChannel = settingsCast.LogChannel
 	} else {
 		logChannel = ctxData.CS.ID
+	}
+
+	if ctxData.GS.GetChannelOrThread(logChannel) == nil {
+		return nil
 	}
 
 	_, err := common.BotSession.ChannelMessageSendComplex(logChannel, msgSend)

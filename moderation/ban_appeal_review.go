@@ -3,6 +3,7 @@ package moderation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -57,11 +58,17 @@ var markdownEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", 
 func postBanAppealForReview(ctx context.Context, config *Config, appeal *models.ModerationBanAppeal, user *discordgo.User) error {
 	channelID := config.BanAppealsReviewChannel()
 
-	msg, err := common.BotSession.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
-		Embeds:          []*discordgo.MessageEmbed{banAppealEmbed(appeal, user)},
-		Components:      banAppealReviewButtons(appeal.ID),
-		AllowedMentions: discordgo.AllowedMentions{},
-	})
+	var msg *discordgo.Message
+	var err error
+	if bot.ChannelInGuild(appeal.GuildID, channelID) {
+		msg, err = common.BotSession.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+			Embeds:          []*discordgo.MessageEmbed{banAppealEmbed(appeal, user)},
+			Components:      banAppealReviewButtons(appeal.ID),
+			AllowedMentions: discordgo.AllowedMentions{},
+		})
+	} else {
+		err = errors.New("the review channel is not in this server")
+	}
 	if err != nil {
 		if _, deleteErr := appeal.DeleteG(ctx); deleteErr != nil {
 			logger.WithError(deleteErr).WithField("guild", appeal.GuildID).Error("failed withdrawing undelivered ban appeal")

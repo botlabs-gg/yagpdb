@@ -919,6 +919,10 @@ func transcriptChannel(conf *models.TicketConfig, adminOnly bool) int64 {
 }
 
 func createTicketThread(conf *models.TicketConfig, gs *dstate.GuildSet, authorID int64, subject string) (int64, *discordgo.Channel, error) {
+	if gs.GetChannel(conf.TicketsThreadChannelID) == nil {
+		return 0, nil, errors.New("the configured ticket thread channel is not in this server")
+	}
+
 	id, err := common.GenLocalIncrID(gs.ID, "ticket")
 	if err != nil {
 		return 0, nil, err

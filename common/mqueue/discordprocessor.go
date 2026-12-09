@@ -28,6 +28,11 @@ func (d *DiscordProcessor) ProcessItem(resp chan *workResult, wi *workItem) {
 
 	queueLogger := logger.WithField("mq_id", wi.Elem.ID)
 
+	if channelInOtherGuild(wi.Elem) {
+		queueLogger.WithField("guild_id", wi.Elem.GuildID).WithField("channel_id", wi.Elem.ChannelID).Warn("dropping mqueue message to channel outside its guild")
+		return
+	}
+
 	var err error
 	if wi.Elem.UseWebhook {
 		err = trySendWebhook(queueLogger, wi.Elem)
@@ -88,6 +93,18 @@ func maybeDisableFeed(source PluginWithSourceDisabler, elem *QueuedElement, err 
 	}
 	l.Warn("disabling feed item")
 	source.DisableFeed(elem, err)
+}
+
+// channelInOtherGuild only reports channels confirmed to belong to another guild. Archived threads
+// aren't in state and deleted channels must reach discord so the feed gets disabled, so both are sent.
+func channelInOtherGuild(elem *QueuedElement) bool {
+	gs := bot.State.GetGuild(elem.GuildID)
+	if gs == nil || gs.GetChannelOrThread(elem.ChannelID) != nil {
+		return false
+	}
+
+	channel, err := common.BotSession.Channel(elem.ChannelID)
+	return err == nil && channel.GuildID != elem.GuildID
 }
 
 func trySendNormal(l *logrus.Entry, elem *QueuedElement) (err error) {

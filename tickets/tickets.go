@@ -5,6 +5,7 @@ package tickets
 import (
 	"fmt"
 
+	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/tickets/models"
@@ -42,6 +43,10 @@ func TicketLog(conf *models.TicketConfig, guildID int64, author *discordgo.User,
 	embed.Author = &discordgo.MessageEmbedAuthor{
 		Name:    fmt.Sprintf("%s (%d)", author.String(), author.ID),
 		IconURL: author.AvatarURL("128"),
+	}
+
+	if !bot.ChannelInGuild(guildID, conf.StatusChannel) {
+		return
 	}
 
 	_, err := common.BotSession.ChannelMessageSendEmbed(conf.StatusChannel, embed)

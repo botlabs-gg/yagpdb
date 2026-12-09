@@ -552,7 +552,7 @@ func (p *Plugin) handleKickUser(ms *dstate.MemberState, guildID int64, conf *mod
 }
 
 func (p *Plugin) logAction(guildID int64, channelID int64, author *discordgo.User, action string, color int) {
-	if channelID == 0 {
+	if channelID == 0 || !bot.ChannelInGuild(guildID, channelID) {
 		return
 	}
 

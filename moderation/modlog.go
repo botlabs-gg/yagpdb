@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 )
@@ -43,7 +44,7 @@ var (
 
 func CreateModlogEmbed(config *Config, author *discordgo.User, action ModlogAction, target *discordgo.User, reason, logLink string) error {
 	channelID := config.ActionChannel
-	if channelID == 0 {
+	if channelID == 0 || !bot.ChannelInGuild(config.GuildID, channelID) {
 		return nil
 	}
 

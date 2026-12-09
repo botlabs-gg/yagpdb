@@ -674,6 +674,10 @@ func (config *BulkRoleConfig) sendNotificationAlert(status string, processedCoun
 		},
 		Content: messageContent,
 	}
+	if !bot.ChannelInGuild(config.GuildID, config.NotificationChannel) {
+		return
+	}
+
 	_, err := bot.ShardManager.SessionForGuild(config.GuildID).ChannelMessageSendComplex(config.NotificationChannel, msg)
 	if err != nil {
 		logger.WithError(err).WithField("guild", config.GuildID).WithField("channel", config.NotificationChannel).Error("Failed to send notification alert")

@@ -692,3 +692,8 @@ func IsNormalUserMessage(msg *discordgo.Message) bool {
 		return false
 	}
 }
+
+func ChannelInGuild(guildID, channelID int64) bool {
+	gs := State.GetGuild(guildID)
+	return gs == nil || gs.GetChannelOrThread(channelID) != nil
+}
