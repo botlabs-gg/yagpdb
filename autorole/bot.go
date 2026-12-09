@@ -152,7 +152,7 @@ func assignRoleAfterScreening(config *AutoroleConfig, evt *eventsystem.EventData
 	memberJoinedAt, _ := member.JoinedAt.Parse()
 
 	memberDuration := time.Since(memberJoinedAt)
-	configDuration := time.Duration(config.RequiredDuration) * time.Minute
+	configDuration := scheduledevents2.Delay(int64(config.RequiredDuration), time.Minute)
 
 	if config.IgnoreBots && member.User.Bot {
 		return
@@ -257,7 +257,7 @@ func assignRole(config *AutoroleConfig, guildID int64, targetID int64, currentRo
 }
 
 func (conf *AutoroleConfig) CanAssignTo(currentRoles []int64, joinedAt time.Time) bool {
-	if time.Since(joinedAt) < time.Duration(conf.RequiredDuration)*time.Minute {
+	if time.Since(joinedAt) < scheduledevents2.Delay(int64(conf.RequiredDuration), time.Minute) {
 		return false
 	}
 
@@ -536,7 +536,7 @@ func handleAssignRole(evt *scheduledEventsModels.ScheduledEvent, data any) (retr
 
 	parsedT, _ := member.Member.JoinedAt.Parse()
 	memberDuration := time.Since(parsedT)
-	configDuration := time.Duration(config.RequiredDuration) * time.Minute
+	configDuration := scheduledevents2.Delay(int64(config.RequiredDuration), time.Minute)
 	if memberDuration < configDuration {
 		// settings may have been changed, re-schedule
 		err = scheduledevents2.ScheduleEvent("autorole_assign_role", evt.GuildID,
@@ -617,7 +617,7 @@ func handleGuildMemberUpdate(evt *eventsystem.EventData) (retry bool, err error)
 		}
 
 		parsedT, _ := ms.Member.JoinedAt.Parse()
-		if time.Since(parsedT) < time.Duration(config.RequiredDuration)*time.Minute {
+		if time.Since(parsedT) < scheduledevents2.Delay(int64(config.RequiredDuration), time.Minute) {
 			// haven't been a member long enough
 			return false, nil
 		}

@@ -733,7 +733,7 @@ func (gf *GiveRoleEffect) Apply(ctxData *TriggeredRuleData, settings any) error 
 	}
 
 	if settingsCast.Duration > 0 {
-		err := scheduledevents2.ScheduleRemoveRole(context.Background(), ctxData.GS.ID, ctxData.MS.User.ID, settingsCast.Role, time.Now().Add(time.Second*time.Duration(settingsCast.Duration)))
+		err := scheduledevents2.ScheduleRemoveRole(context.Background(), ctxData.GS.ID, ctxData.MS.User.ID, settingsCast.Role, scheduledevents2.After(int64(settingsCast.Duration), time.Second))
 		if err != nil {
 			return err
 		}
@@ -806,7 +806,7 @@ func (rf *RemoveRoleEffect) Apply(ctxData *TriggeredRuleData, settings any) erro
 	}
 
 	if settingsCast.Duration > 0 {
-		err := scheduledevents2.ScheduleAddRole(context.Background(), ctxData.GS.ID, ctxData.MS.User.ID, settingsCast.Role, time.Now().Add(time.Second*time.Duration(settingsCast.Duration)))
+		err := scheduledevents2.ScheduleAddRole(context.Background(), ctxData.GS.ID, ctxData.MS.User.ID, settingsCast.Role, scheduledevents2.After(int64(settingsCast.Duration), time.Second))
 		if err != nil {
 			return err
 		}
@@ -1137,7 +1137,7 @@ func (slow *EnableChannelSlowmodeEffect) Apply(ctxData *TriggeredRuleData, setti
 	}
 
 	// add the scheduled event for it
-	err = scheduledevents2.ScheduleEvent("amod2_reset_channel_ratelimit", ctxData.GS.ID, time.Now().Add(time.Second*time.Duration(s.Duration)), &ResetChannelRatelimitData{
+	err = scheduledevents2.ScheduleEvent("amod2_reset_channel_ratelimit", ctxData.GS.ID, scheduledevents2.After(int64(s.Duration), time.Second), &ResetChannelRatelimitData{
 		ChannelID: ctxData.CS.ID,
 	})
 

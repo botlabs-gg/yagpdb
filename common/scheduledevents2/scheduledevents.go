@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"runtime/debug"
 	"strconv"
@@ -435,4 +436,15 @@ func CheckDiscordErrRetry(err error) bool {
 
 	// an unknown error unrelated to the discord api occured (503's for example) attempt a retry
 	return true
+}
+
+// Delay returns n units as a duration, capped at the longest one time.Duration can hold
+// instead of overflowing into the past.
+func Delay(n int64, unit time.Duration) time.Duration {
+	limit := int64(math.MaxInt64 / unit)
+	return time.Duration(max(min(n, limit), -limit)) * unit
+}
+
+func After(n int64, unit time.Duration) time.Time {
+	return time.Now().Add(Delay(n, unit))
 }

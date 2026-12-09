@@ -358,7 +358,7 @@ func (c *CommonRoleSettings) MaybeScheduleRoleRemoval(ctx context.Context, ms *d
 	}
 
 	// add the scheduled event for it
-	err = scheduledevents2.ScheduleEvent("remove_member_role", ms.GuildID, time.Now().Add(time.Duration(temporaryDuration)*time.Minute), &ScheduledMemberRoleRemoveData{
+	err = scheduledevents2.ScheduleEvent("remove_member_role", ms.GuildID, scheduledevents2.After(int64(temporaryDuration), time.Minute), &ScheduledMemberRoleRemoveData{
 		GuildID: ms.GuildID,
 		GroupID: c.ParentGroup.ID,
 		UserID:  ms.User.ID,

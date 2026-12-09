@@ -1070,7 +1070,7 @@ func LimitWriter(w io.Writer, n int64) io.Writer {
 
 func MaybeScheduledDeleteMessage(guildID, channelID, messageID int64, delaySeconds int, token string) {
 	if delaySeconds > 10 && token == "" {
-		err := scheduledevents2.ScheduleDeleteMessages(guildID, channelID, time.Now().Add(time.Second*time.Duration(delaySeconds)), messageID)
+		err := scheduledevents2.ScheduleDeleteMessages(guildID, channelID, scheduledevents2.After(int64(delaySeconds), time.Second), messageID)
 		if err != nil {
 			logger.WithError(err).Error("failed scheduling message deletion")
 		}

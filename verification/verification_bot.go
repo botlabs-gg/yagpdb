@@ -248,10 +248,10 @@ func (p *Plugin) startVerificationProcess(conf *models.VerificationConfig, guild
 		logger.WithError(err).WithField("guild", gs.ID).WithField("user", ms.User.ID).Error("failed clearing past scheduled warn/kick events.")
 	}
 	if conf.WarnUnverifiedAfter > 0 && conf.WarnMessage != "" {
-		scheduledevents2.ScheduleEvent("verification_user_warn", guildID, time.Now().Add(time.Minute*time.Duration(conf.WarnUnverifiedAfter)), evt)
+		scheduledevents2.ScheduleEvent("verification_user_warn", guildID, scheduledevents2.After(int64(conf.WarnUnverifiedAfter), time.Minute), evt)
 	}
 	if conf.KickUnverifiedAfter > 0 {
-		scheduledevents2.ScheduleEvent("verification_user_kick", guildID, time.Now().Add(time.Minute*time.Duration(conf.KickUnverifiedAfter)), evt)
+		scheduledevents2.ScheduleEvent("verification_user_kick", guildID, scheduledevents2.After(int64(conf.KickUnverifiedAfter), time.Minute), evt)
 	}
 
 	p.logAction(guildID, conf.LogChannel, target, "New user joined waiting to be verified as a human", 0x47aaed)

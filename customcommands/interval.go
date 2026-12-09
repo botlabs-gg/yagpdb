@@ -32,7 +32,7 @@ func CalcNextRunTime(cc *models.CustomCommand, now time.Time) time.Time {
 			return time.Time{}
 		}
 
-		tNext = cc.LastRun.Time.Add(time.Minute * time.Duration(cc.TimeTriggerInterval))
+		tNext = cc.LastRun.Time.Add(scheduledevents2.Delay(int64(cc.TimeTriggerInterval), time.Minute))
 		// run it immedietely if this is the case
 		if tNext.Before(now) {
 			tNext = now

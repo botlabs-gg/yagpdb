@@ -651,7 +651,7 @@ func MuteUnmuteUser(config *Config, mute bool, guildID int64, channel *dstate.Ch
 		}
 
 		if duration > 0 {
-			err = scheduledevents2.ScheduleEvent("moderation_unmute", guildID, time.Now().Add(time.Minute*time.Duration(duration)), &ScheduledUnmuteData{
+			err = scheduledevents2.ScheduleEvent("moderation_unmute", guildID, scheduledevents2.After(int64(duration), time.Minute), &ScheduledUnmuteData{
 				UserID: member.User.ID,
 			})
 			if err != nil {
