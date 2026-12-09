@@ -35,8 +35,8 @@ func RegisterPlugin() {
 }
 
 type AutoroleConfig struct {
-	Role             int64   `json:",string" valid:"role,true"`
-	AdditionalRoles  []int64 `valid:"role,true"`
+	Role             int64   `json:",string" valid:"role,true" grantable:"true"`
+	AdditionalRoles  []int64 `valid:"role,true" grantable:"true"`
 	RequiredDuration int     `valid:"0,"`
 
 	RequiredRoles            []int64 `valid:"role,true"`

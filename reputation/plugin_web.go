@@ -1,6 +1,7 @@
 package reputation
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"html"
@@ -66,12 +67,33 @@ func (p PostConfigForm) RepConfig() *models.ReputationConfig {
 
 type NewRoleForm struct {
 	Threshold int64 `valid:"1,"`
-	Role      int64 `valid:"role,true"`
+	Role      int64 `valid:"role,true" grantable:"true"`
 }
 
 type PostRoleForm struct {
 	ID   int64
-	Role int64 `valid:"role,true"`
+	Role int64 `valid:"role,true" grantable:"true"`
+}
+
+func savedReputationRoles(ctx context.Context, guildID int64) ([]int64, error) {
+	repRoles, err := models.ReputationRoles(models.ReputationRoleWhere.GuildID.EQ(guildID)).AllG(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	roles := make([]int64, 0, len(repRoles))
+	for _, r := range repRoles {
+		roles = append(roles, r.Role)
+	}
+	return roles, nil
+}
+
+func (f *NewRoleForm) SavedRoles(ctx context.Context, guildID int64) ([]int64, error) {
+	return savedReputationRoles(ctx, guildID)
+}
+
+func (f *PostRoleForm) SavedRoles(ctx context.Context, guildID int64) ([]int64, error) {
+	return savedReputationRoles(ctx, guildID)
 }
 
 var (

@@ -1,6 +1,7 @@
 package bulkrole
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"html"
@@ -31,6 +32,14 @@ var PageHTML string
 
 type Form struct {
 	BulkRoleConfig `valid:"traverse"`
+}
+
+func (f *Form) SavedRoles(ctx context.Context, guildID int64) ([]int64, error) {
+	conf, err := GetBulkRoleConfig(guildID)
+	if err != nil {
+		return nil, err
+	}
+	return []int64{conf.TargetRole}, nil
 }
 
 var (

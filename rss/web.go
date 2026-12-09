@@ -81,7 +81,7 @@ type RSSFeedForm struct {
 	FeedURL         string
 	DiscordChannel  int64 `valid:"channel,false"`
 	MentionEveryone bool
-	MentionRoles    []int64
+	MentionRoles    []int64 `valid:"role"`
 	Enabled         bool
 }
 

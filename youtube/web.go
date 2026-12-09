@@ -46,7 +46,7 @@ type YoutubeFeedForm struct {
 	DiscordChannel    int64 `valid:"channel,false"`
 	ID                uint
 	MentionEveryone   bool
-	MentionRoles      []int64
+	MentionRoles      []int64 `valid:"role"`
 	PublishShorts     bool
 	PublishLivestream bool
 	Enabled           bool

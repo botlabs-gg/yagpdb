@@ -41,7 +41,7 @@ var (
 )
 
 type BulkRoleConfig struct {
-	TargetRole int64 `json:",string" valid:"role,true"`
+	TargetRole int64 `json:",string" valid:"role,true" grantable:"true"`
 
 	Operation string
 

@@ -1,6 +1,7 @@
 package autorole
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"html"
@@ -27,7 +28,15 @@ var PageHTML string
 
 type Form struct {
 	AutoroleConfig `valid:"traverse"`
-	Roles          []int64 `valid:"role,true"`
+	Roles          []int64 `valid:"role,true" grantable:"true"`
+}
+
+func (f *Form) SavedRoles(ctx context.Context, guildID int64) ([]int64, error) {
+	conf, err := GetAutoroleConfig(guildID)
+	if err != nil {
+		return nil, err
+	}
+	return conf.AllRoles(), nil
 }
 
 var _ web.SimpleConfigSaver = (*Form)(nil)

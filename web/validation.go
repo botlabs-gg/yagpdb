@@ -25,8 +25,10 @@ package web
 //
 // if the struct also implements CustomValidator then that will also be ran
 import (
+	"context"
 	"errors"
 	"fmt"
+	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"reflect"
 	"slices"
 	"strconv"
@@ -447,4 +449,81 @@ func ValidateRoleField(s int64, roles []discordgo.Role, allowEmpty bool) error {
 	}
 
 	return ErrRoleNotFound
+}
+
+// EditorIsAboveRole follows Discord's rule that you can only hand out roles below your own, so a
+// control panel editor can't make the bot give out a role ranked above themselves.
+func EditorIsAboveRole(ctx context.Context, g *dstate.GuildSet, roleID int64) bool {
+	member := ContextMember(ctx)
+	role := g.GetRole(roleID)
+	if member == nil || member.User == nil || role == nil {
+		return false
+	}
+	return bot.IsMemberAboveRole(g, dstate.MemberStateFromMember(member), role)
+}
+
+// SavedRolesForm is implemented by forms with grantable roles that may already be saved, so editors
+// below a role someone else configured can still re-save the rest of the form.
+type SavedRolesForm interface {
+	SavedRoles(ctx context.Context, guildID int64) ([]int64, error)
+}
+
+// validateGrantableRoles checks every role field tagged grantable:"true", which the bot assigns to
+// members, against the editor's own highest role. Roles already saved are left alone.
+func validateGrantableRoles(ctx context.Context, g *dstate.GuildSet, tmpl TemplateData, form any) bool {
+	var saved []int64
+	if withSaved, ok := form.(SavedRolesForm); ok {
+		var err error
+		saved, err = withSaved.SavedRoles(ctx, g.ID)
+		if err != nil {
+			CtxLogger(ctx).WithError(err).Error("failed retrieving saved roles")
+			tmpl.AddAlerts(ErrorAlert("Failed checking the roles already saved, please try again"))
+			return false
+		}
+	}
+
+	if !grantableRolesBelowEditor(ctx, g, saved, reflect.ValueOf(form)) {
+		tmpl.AddAlerts(ErrorAlert("You can only pick roles below your own highest role"))
+		return false
+	}
+	return true
+}
+
+func grantableRolesBelowEditor(ctx context.Context, g *dstate.GuildSet, saved []int64, v reflect.Value) bool {
+	v = reflect.Indirect(v)
+	if v.Kind() != reflect.Struct {
+		return true
+	}
+
+	for i := 0; i < v.NumField(); i++ {
+		field := v.Type().Field(i)
+		value := v.Field(i)
+		if value.Kind() == reflect.Struct && (field.IsExported() || field.Anonymous) {
+			if !grantableRolesBelowEditor(ctx, g, saved, value) {
+				return false
+			}
+			continue
+		}
+
+		if !field.IsExported() || field.Tag.Get("grantable") != "true" {
+			continue
+		}
+
+		var roles []int64
+		switch {
+		case value.Kind() == reflect.Int64:
+			roles = []int64{value.Int()}
+		case value.Kind() == reflect.Slice && value.Type().Elem().Kind() == reflect.Int64:
+			for j := 0; j < value.Len(); j++ {
+				roles = append(roles, value.Index(j).Int())
+			}
+		}
+
+		for _, roleID := range roles {
+			if roleID != 0 && !slices.Contains(saved, roleID) && !EditorIsAboveRole(ctx, g, roleID) {
+				return false
+			}
+		}
+	}
+	return true
 }

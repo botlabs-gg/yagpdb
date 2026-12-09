@@ -332,7 +332,54 @@ func RequireServerAdminMiddleware(inner http.Handler) http.Handler {
 	return http.HandlerFunc(mw)
 }
 
-var guildPathMutexes sync.Map
+// guildPathLocks holds one lock per guild and path while requests use it. Entries are reference
+// counted and removed when the last request finishes, so requests to many different paths don't
+// leave entries behind.
+var guildPathLocks = struct {
+	sync.Mutex
+	m map[string]*guildPathLock
+}{m: make(map[string]*guildPathLock)}
+
+type guildPathLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func lockGuildPath(key string) (unlock func()) {
+	guildPathLocks.Lock()
+	l, ok := guildPathLocks.m[key]
+	if !ok {
+		l = &guildPathLock{}
+		guildPathLocks.m[key] = l
+	}
+	l.refs++
+	guildPathLocks.Unlock()
+
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		guildPathLocks.Lock()
+		l.refs--
+		if l.refs == 0 {
+			delete(guildPathLocks.m, key)
+		}
+		guildPathLocks.Unlock()
+	}
+}
+
+// maxRequestBodyBytes is above the largest upload the dashboard accepts, a 10MB soundboard file.
+const maxRequestBodyBytes = 16 << 20
+
+// LimitRequestBodyMW caps every request body, so a huge upload fails while being read instead of
+// filling memory or the temp directory before a handler can check its size.
+func LimitRequestBodyMW(inner http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+		}
+		inner.ServeHTTP(w, r)
+	})
+}
 
 // Prevents Race Conditions on POST and PUT endpoints.
 func GuildPathMutexMiddleware(inner http.Handler) http.Handler {
@@ -351,15 +398,8 @@ func GuildPathMutexMiddleware(inner http.Handler) http.Handler {
 		}
 
 		guild := guildInterface.(*dstate.GuildSet)
-		guildID := guild.ID
-
-		mutexKey := fmt.Sprintf("%d:%s", guildID, r.URL.Path)
-
-		mutexInterface, _ := guildPathMutexes.LoadOrStore(mutexKey, &sync.Mutex{})
-		mutex := mutexInterface.(*sync.Mutex)
-
-		mutex.Lock()
-		defer mutex.Unlock()
+		unlock := lockGuildPath(fmt.Sprintf("%d:%s", guild.ID, r.URL.Path))
+		defer unlock()
 
 		inner.ServeHTTP(w, r)
 	})
@@ -593,7 +633,7 @@ func FormParserMW(inner http.Handler, dst any) http.Handler {
 			ok = false
 		} else {
 			// Perform validation
-			ok = ValidateForm(guild, tmpl, decoded)
+			ok = ValidateForm(guild, tmpl, decoded) && validateGrantableRoles(ctx, guild, tmpl, decoded)
 		}
 
 		newCtx := context.WithValue(ctx, common.ContextKeyParsedForm, decoded)

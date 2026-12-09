@@ -41,7 +41,7 @@ type TwitchFeedForm struct {
 	TwitchUsername  string
 	DiscordChannel  int64 `valid:"channel,false"`
 	MentionEveryone bool
-	MentionRoles    []int64
+	MentionRoles    []int64 `valid:"role"`
 	PublishVOD      bool
 	Enabled         bool
 }
