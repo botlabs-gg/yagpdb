@@ -44,6 +44,10 @@ type AutoroleConfig struct {
 	OnlyOnJoin               bool
 	AssignRoleAfterScreening bool
 	IgnoreBots               bool
+
+	// Configs saved before multiple autoroles have an unused "role" array, which would otherwise match
+	// Role case-insensitively and fail to decode.
+	LegacyRoles []int64 `json:"role,omitempty" schema:"-"`
 }
 
 const MaxAutorolesPremium = 5
@@ -86,5 +90,6 @@ func GetAutoroleConfig(guildID int64) (*AutoroleConfig, error) {
 	if err != nil {
 		logger.WithError(err).WithField("guild", guildID).Error("failed retreiving autorole config")
 	}
+	conf.LegacyRoles = nil
 	return conf, err
 }
