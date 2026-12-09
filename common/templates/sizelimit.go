@@ -102,6 +102,63 @@ func exceedsSerializedSize(mode sizeMode, limit int, values ...any) bool {
 	return false
 }
 
+// formatLeaves counts the values fmt formats one by one when printing values, each of which gets the
+// verb's full width and precision padding, stopping once the count passes limit.
+func formatLeaves(limit int, values ...any) int {
+	count := 0
+
+	var walk func(v reflect.Value, depth int)
+	walk = func(v reflect.Value, depth int) {
+		if count > limit {
+			return
+		}
+		if depth > maxSizeWalkDepth || !v.IsValid() || stopsAtMarshaler(sizeModeFormat, v) {
+			count++
+			return
+		}
+
+		switch v.Kind() {
+		case reflect.Interface:
+			if v.IsNil() {
+				count++
+				return
+			}
+			walk(v.Elem(), depth+1)
+		case reflect.Pointer:
+			if v.IsNil() || depth > 0 {
+				count++
+				return
+			}
+			walk(v.Elem(), depth+1)
+		case reflect.Slice, reflect.Array:
+			if v.Type().Elem().Kind() == reflect.Uint8 {
+				count += max(v.Len(), 1)
+				return
+			}
+			for i := 0; i < v.Len() && count <= limit; i++ {
+				walk(v.Index(i), depth+1)
+			}
+		case reflect.Map:
+			iter := v.MapRange()
+			for iter.Next() && count <= limit {
+				walk(iter.Key(), depth+1)
+				walk(iter.Value(), depth+1)
+			}
+		case reflect.Struct:
+			for i := 0; i < v.NumField() && count <= limit; i++ {
+				walk(v.Field(i), depth+1)
+			}
+		default:
+			count++
+		}
+	}
+
+	for _, v := range values {
+		walk(reflect.ValueOf(v), 0)
+	}
+	return max(count, 1)
+}
+
 // ExceedsEncodedSize reports whether json or msgpack encoding v would produce more than limit bytes.
 func ExceedsEncodedSize(v any, limit int) bool {
 	return exceedsSerializedSize(sizeModeEncode, limit, v)

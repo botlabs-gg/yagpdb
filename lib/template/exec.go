@@ -645,6 +645,8 @@ func (s *state) walkTemplate(dot reflect.Value, t *parse.TemplateNode) {
 	newState.tmpl.maxOps = s.tmpl.maxOps
 	newState.tmpl.maxAllocBytes = s.tmpl.maxAllocBytes
 	newState.tmpl.printCheck = s.tmpl.printCheck
+	newState.tmpl.methodCheck = s.tmpl.methodCheck
+	newState.tmpl.methodCost = s.tmpl.methodCost
 	// No dynamic scoping: template invocations inherit no variables.
 	newState.vars = []variable{{"$", dot}}
 
@@ -814,7 +816,7 @@ func (s *state) evalFunction(dot reflect.Value, node *parse.IdentifierNode, cmd 
 	if !ok {
 		s.errorf("%q is not a defined function", name)
 	}
-	return s.evalCall(dot, function, cmd, name, args, final)
+	return s.evalCall(dot, function, zero, cmd, name, args, final)
 }
 
 // evalField evaluates an expression like (.Field) or (.Field arg1 arg2).
@@ -843,7 +845,12 @@ func (s *state) evalField(dot reflect.Value, fieldName string, node parse.Node, 
 		ptr = ptr.Addr()
 	}
 	if method := ptr.MethodByName(fieldName); method.IsValid() {
-		return s.evalCall(dot, method, node, fieldName, args, final)
+		if s.tmpl.methodCheck != nil {
+			if err := s.tmpl.methodCheck(ptr, fieldName); err != nil {
+				s.errorf("%s", err)
+			}
+		}
+		return s.evalCall(dot, method, ptr, node, fieldName, args, final)
 	}
 	hasArgs := len(args) > 1 || final != missingVal
 	// It's not a method; must be a field of a struct or an element of a map.
@@ -937,7 +944,7 @@ func putArgv(p *[]reflect.Value) {
 // evalCall executes a function or method call. If it's a method, fun already has the receiver bound, so
 // it looks just like a function call. The arg list, if non-nil, includes (in the manner of the shell), arg[0]
 // as the function itself.
-func (s *state) evalCall(dot, fun reflect.Value, node parse.Node, name string, args []parse.Node, final reflect.Value) reflect.Value {
+func (s *state) evalCall(dot, fun, receiver reflect.Value, node parse.Node, name string, args []parse.Node, final reflect.Value) reflect.Value {
 	s.incrOPs(10)
 
 	if args != nil {
@@ -1007,6 +1014,10 @@ func (s *state) evalCall(dot, fun reflect.Value, node parse.Node, name string, a
 		return v
 	}
 
+	if receiver.IsValid() && s.tmpl.methodCost != nil {
+		s.incrOPs(s.tmpl.methodCost(receiver, name, argv))
+	}
+
 	v, panicked, err := safeCall(fun, argv)
 	if err == nil {
 		s.chargeAlloc(name, v, argv)
@@ -1067,6 +1078,8 @@ func (s *state) callExecTemplate(dot reflect.Value, node parse.Node, args []refl
 	newState.tmpl.maxOps = s.tmpl.maxOps
 	newState.tmpl.maxAllocBytes = s.tmpl.maxAllocBytes
 	newState.tmpl.printCheck = s.tmpl.printCheck
+	newState.tmpl.methodCheck = s.tmpl.methodCheck
+	newState.tmpl.methodCost = s.tmpl.methodCost
 	newState.vars = []variable{{"$", newDot}}
 
 	if newState.walk(newDot, tmpl.Root) == controlFlowReturnValue {
@@ -1338,6 +1351,11 @@ var sliceAllocatingFuncs = map[string]bool{
 	"shuffle": true,
 }
 
+// These decode their JSON text argument into maps and slices, charged by estimateDecodedJSONSize.
+var decodingFuncs = map[string]bool{
+	"jsonToSdict": true,
+}
+
 func (s *state) chargeAlloc(name string, result reflect.Value, args []reflect.Value) {
 	if s.tmpl.maxAllocBytes == 0 || nonAllocatingFuncs[name] {
 		return
@@ -1358,6 +1376,20 @@ func (s *state) chargeAlloc(name string, result reflect.Value, args []reflect.Va
 		size = result.Len()
 	case result.Kind() == reflect.Slice && sliceAllocatingFuncs[name]:
 		size = result.Len() * int(result.Type().Elem().Size())
+	}
+
+	if decodingFuncs[name] {
+		for _, arg := range args {
+			if arg.Kind() == reflect.Interface && !arg.IsNil() {
+				arg = arg.Elem()
+			}
+			switch {
+			case arg.Kind() == reflect.String:
+				size += estimateDecodedJSONSize(arg.String())
+			case arg.Kind() == reflect.Slice && arg.Type().Elem().Kind() == reflect.Uint8:
+				size += estimateDecodedJSONSize(string(arg.Bytes()))
+			}
+		}
 	}
 
 	if size > 0 {

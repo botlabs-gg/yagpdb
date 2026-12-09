@@ -59,6 +59,9 @@ type Template struct {
 	maxAllocBytes int
 
 	printCheck func(any) error
+
+	methodCheck func(receiver reflect.Value, name string) error
+	methodCost  func(receiver reflect.Value, name string, args []reflect.Value) int
 }
 
 // New allocates a new, undefined template with the given name.
@@ -200,6 +203,22 @@ func (t *Template) MaxAllocBytes(n int) *Template {
 func (t *Template) PrintCheck(f func(any) error) *Template {
 	t.init()
 	t.printCheck = f
+	return t
+}
+
+// MethodCheck runs f before every method call a template makes, with the receiver the method would
+// be called on, and fails the execution with the error f returns.
+func (t *Template) MethodCheck(f func(receiver reflect.Value, name string) error) *Template {
+	t.init()
+	t.methodCheck = f
+	return t
+}
+
+// MethodCost charges the operations f returns before every method call, for methods whose work
+// depends on the size of their receiver or arguments rather than being a single operation.
+func (t *Template) MethodCost(f func(receiver reflect.Value, name string, args []reflect.Value) int) *Template {
+	t.init()
+	t.methodCost = f
 	return t
 }
 

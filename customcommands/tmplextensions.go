@@ -374,6 +374,9 @@ func tmplScheduleUniqueCC(ctx *templates.Context) any {
 			}
 
 			m.UserData = encoded
+			if len(m.UserData) > CCMaxDataLimit {
+				return "", errors.New("ExecData is too big")
+			}
 		}
 
 		// since this is a unique, remove existing ones
