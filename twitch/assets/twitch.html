@@ -43,8 +43,10 @@
                         {{checkbox "PublishVOD" "publish-vod" "Publish VOD (when stream goes offline)" false}}
                     </div>
                     <div class="form-group">
-                        <button type="submit" class="btn btn-block btn-success" {{if and (not .IsGuildPremium) (ge (len .TwitchSubs) .FreeLimit)}}disabled{{end}}>Add</button>
-                        {{template "cp_premium_at_limit_link" (dict "IsGuildPremium" .IsGuildPremium "Count" (len .TwitchSubs) "FreeLimit" .FreeLimit "PremiumLimit" .PremiumLimit "Name" "Twitch Feeds")}}
+                        {{$enabledLimit := .FreeLimit}}{{if .IsGuildPremium}}{{$enabledLimit = .PremiumLimit}}{{end}}
+                        <button type="submit" class="btn btn-block btn-success" {{if or (ge (len .TwitchSubs) .MaxFeeds) (ge .EnabledCount $enabledLimit)}}disabled{{end}}>Add</button>
+                        {{if ge (len .TwitchSubs) .MaxFeeds}}<p class="mt-2 mb-0">You can have at most {{.MaxFeeds}} twitch feeds, remove one to add another.</p>{{end}}
+                        {{template "cp_premium_at_limit_link" (dict "IsGuildPremium" .IsGuildPremium "Count" .EnabledCount "FreeLimit" .FreeLimit "PremiumLimit" .PremiumLimit "Name" "Twitch Feeds")}}
                     </div>
                 </form>
             </div>

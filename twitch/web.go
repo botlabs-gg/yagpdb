@@ -104,7 +104,16 @@ func (p *Plugin) HandleTwitch(w http.ResponseWriter, r *http.Request) (web.Templ
 		return templateData, err
 	}
 
+	enabledCount := 0
+	for _, sub := range subs {
+		if sub.Enabled {
+			enabledCount++
+		}
+	}
+
 	templateData["TwitchSubs"] = subs
+	templateData["EnabledCount"] = enabledCount
+	templateData["MaxFeeds"] = GuildMaxFeeds
 	templateData["FreeLimit"] = GuildMaxEnabledFeeds
 	templateData["PremiumLimit"] = GuildMaxEnabledFeedsPremium
 
@@ -236,20 +245,36 @@ func (p *Plugin) testStream(sub *models.TwitchChannelSubscription) (helix.Stream
 	return stream, nil
 }
 
+func enabledLimitMessage(ctx context.Context) string {
+	if premium.ContextPremium(ctx) {
+		return fmt.Sprintf("Max %d enabled twitch feeds allowed", GuildMaxEnabledFeedsPremium)
+	}
+	return fmt.Sprintf("Max %d enabled twitch feeds allowed (%d for premium servers)", GuildMaxEnabledFeeds, GuildMaxEnabledFeedsPremium)
+}
+
 func (p *Plugin) HandleNew(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
 	ctx := r.Context()
 	activeGuild, templateData := web.GetBaseCPContextData(ctx)
 
-	// Check limits
-	maxFeeds := MaxFeedsForContext(ctx)
-
-	count, err := models.TwitchChannelSubscriptions(models.TwitchChannelSubscriptionWhere.GuildID.EQ(discordgo.StrID(activeGuild.ID))).CountG(ctx)
+	totalCount, err := models.TwitchChannelSubscriptions(models.TwitchChannelSubscriptionWhere.GuildID.EQ(discordgo.StrID(activeGuild.ID))).CountG(ctx)
 	if err != nil {
 		return templateData, err
 	}
 
-	if int(count) >= maxFeeds {
-		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("Max %d feeds allowed (upgrade to premium for more)", maxFeeds))), nil
+	if int(totalCount) >= GuildMaxFeeds {
+		return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("Max %d twitch feeds allowed, remove a feed to add another", GuildMaxFeeds))), nil
+	}
+
+	enabledCount, err := models.TwitchChannelSubscriptions(
+		models.TwitchChannelSubscriptionWhere.GuildID.EQ(discordgo.StrID(activeGuild.ID)),
+		models.TwitchChannelSubscriptionWhere.Enabled.EQ(true),
+	).CountG(ctx)
+	if err != nil {
+		return templateData, err
+	}
+
+	if int(enabledCount) >= MaxFeedsForContext(ctx) {
+		return templateData.AddAlerts(web.ErrorAlert(enabledLimitMessage(ctx))), nil
 	}
 
 	data := ctx.Value(common.ContextKeyParsedForm).(*TwitchFeedForm)
@@ -384,9 +409,8 @@ func (p *Plugin) HandleEdit(w http.ResponseWriter, r *http.Request) (web.Templat
 			return templateData, err
 		}
 
-		maxFeeds := MaxFeedsForContext(ctx)
-		if int(enabledCount) >= maxFeeds {
-			return templateData.AddAlerts(web.ErrorAlert(fmt.Sprintf("Max %d enabled feeds allowed (%d for premium servers)", GuildMaxEnabledFeeds, GuildMaxEnabledFeedsPremium))), nil
+		if int(enabledCount) >= MaxFeedsForContext(ctx) {
+			return templateData.AddAlerts(web.ErrorAlert(enabledLimitMessage(ctx))), nil
 		}
 	}
 

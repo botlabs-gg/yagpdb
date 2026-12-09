@@ -22,7 +22,7 @@ var (
 )
 
 const (
-	GuildMaxFeeds               = 25
+	GuildMaxFeeds               = 30
 	GuildMaxEnabledFeeds        = 5
 	GuildMaxEnabledFeedsPremium = 25
 )
