@@ -564,7 +564,7 @@ func (c *Context) executeParsed() (string, error) {
 	defer func() {
 		timer.Stop()
 		dur := time.Since(started)
-		if dur > 5*time.Second {
+		if dur > 10*time.Second {
 			logger.WithFields(logrus.Fields{
 				"guild_id":      c.GS.ID,
 				"executed_from": c.ExecutedFrom,
