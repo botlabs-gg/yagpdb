@@ -680,6 +680,7 @@ func (p *Plugin) isShortsVideo(video *youtube.Video) bool {
 func (p *Plugin) isCommunityPostRedirect(videoId string) bool {
 	videoLink := fmt.Sprintf("https://www.youtube.com/watch?v=%s", videoId)
 	client := &http.Client{
+		Timeout: 10 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -705,6 +706,7 @@ func (p *Plugin) isCommunityPostRedirect(videoId string) bool {
 func (p *Plugin) isShortsRedirect(videoId string) bool {
 	shortsUrl := fmt.Sprintf("https://www.youtube.com/shorts/%s?ucbcb=1", videoId)
 	client := &http.Client{
+		Timeout: 10 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

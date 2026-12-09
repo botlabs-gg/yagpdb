@@ -2,6 +2,7 @@ package streaming
 
 import (
 	"fmt"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -411,6 +412,12 @@ func RemoveStreaming(client radix.Client, config *Config, guildID int64, memberI
 }
 
 func SendStreamingAnnouncement(config *Config, guild *dstate.GuildSet, ms *dstate.MemberState, url string, gameName string, streamTitle string, streamPlatform string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.WithField("stack", string(debug.Stack())).Errorf("recovered panic: %v", r)
+		}
+	}()
+
 	// Only send one announcment every 1 hour
 	var resp string
 	key := fmt.Sprintf("streaming_announcement_sent:%d:%d", guild.ID, ms.User.ID)

@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+// Metadata is a small JSON header written by the encoder; anything larger is a corrupt or hostile file.
+const maxMetadataLen = 1 << 20
+
+var ErrBadMetadataLen = errors.New("dca metadata length out of range")
+
 var (
 	ErrNotDCA        = errors.New("DCA Magic header not found, either not dca or raw dca frames")
 	ErrNotFirstFrame = errors.New("Metadata can only be found in the first frame")
@@ -68,9 +73,13 @@ func (d *Decoder) ReadMetadata() error {
 		return err
 	}
 
+	if metaLen < 0 || metaLen > maxMetadataLen {
+		return ErrBadMetadataLen
+	}
+
 	// Read in the metadata itself
 	jsonBuf := make([]byte, metaLen)
-	err = binary.Read(d.r, binary.LittleEndian, &jsonBuf)
+	_, err = io.ReadFull(d.r, jsonBuf)
 	if err != nil {
 		return err
 	}

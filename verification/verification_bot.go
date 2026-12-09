@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math/big"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -205,6 +206,12 @@ func (p *Plugin) createVerificationSession(userID, guildID int64) (string, error
 }
 
 func (p *Plugin) startVerificationProcess(conf *models.VerificationConfig, guildID int64, target *discordgo.User) {
+	defer func() {
+		if r := recover(); r != nil {
+			logger.WithField("stack", string(debug.Stack())).Errorf("recovered panic: %v", r)
+		}
+	}()
+
 	logger.WithField("guild", guildID).WithField("user", target.ID).Info("Creating verification session")
 	token, err := p.createVerificationSession(target.ID, guildID)
 	if err != nil {

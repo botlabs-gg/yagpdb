@@ -344,6 +344,8 @@ type CheckCAPTCHARequest struct {
 	Response string `json:"response"`
 }
 
+var captchaHTTPClient = &http.Client{Timeout: 10 * time.Second}
+
 func (p *Plugin) checkCAPTCHAResponse(response string) (valid bool, err error) {
 
 	v := url.Values{
@@ -351,7 +353,7 @@ func (p *Plugin) checkCAPTCHAResponse(response string) (valid bool, err error) {
 		"secret":   {confGoogleReCAPTCHASecret.GetString()},
 	}
 
-	resp, err := http.PostForm("https://www.google.com/recaptcha/api/siteverify", v)
+	resp, err := captchaHTTPClient.PostForm("https://www.google.com/recaptcha/api/siteverify", v)
 	if err != nil {
 		return false, err
 	}

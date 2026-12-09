@@ -137,13 +137,13 @@ func readImageToDataURI(fh *multipart.FileHeader) (string, error) {
 		return "", fmt.Errorf("invalid image data")
 	}
 
-	// Validate dimensions (decodes only first frame for GIF, which is fine for checks)
-	img, _, err := image.Decode(bytes.NewReader(raw))
+	// Only the header is read, so a small file claiming huge dimensions can't make us allocate its pixels
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
 		return "", fmt.Errorf("failed to decode image")
 	}
-	w := img.Bounds().Dx()
-	h := img.Bounds().Dy()
+	w := cfg.Width
+	h := cfg.Height
 	if w < 64 || h < 64 || w > 4096 || h > 4096 {
 		return "", fmt.Errorf("invalid dimensions")
 	}

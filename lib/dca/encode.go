@@ -3,13 +3,11 @@ package dca
 import (
 	"bufio"
 	"bytes"
-	"encoding/base64"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/jpeg"
-	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -20,6 +18,8 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/lib/ogg"
 )
+
+const ffprobeTimeout = 30 * time.Second
 
 // AudioApplication is an application profile for opus encoding
 type AudioApplication string
@@ -332,7 +332,9 @@ func (e *EncodeSession) writeMetadataFrame() {
 	var cmdBuf bytes.Buffer
 	// get ffprobe data
 	if e.pipeReader == nil {
-		ffprobe := exec.Command("ffprobe", append(e.protocolArgs(), "-v", "quiet", "-print_format", "json", "-show_format", e.filePath)...)
+		probeCtx, cancelProbe := context.WithTimeout(context.Background(), ffprobeTimeout)
+		defer cancelProbe()
+		ffprobe := exec.CommandContext(probeCtx, "ffprobe", append(e.protocolArgs(), "-v", "quiet", "-print_format", "json", "-show_format", e.filePath)...)
 		ffprobe.Stdout = &cmdBuf
 
 		err := ffprobe.Start()
@@ -382,39 +384,6 @@ func (e *EncodeSession) writeMetadataFrame() {
 			Encoding: ffprobeData.Format.FormatLongName,
 		}
 
-		cmdBuf.Reset()
-
-		// get cover art
-		cover := exec.Command("ffmpeg", append(e.protocolArgs(), "-loglevel", "0", "-i", e.filePath, "-f", "singlejpeg", "pipe:1")...)
-		cover.Stdout = &cmdBuf
-
-		err = cover.Start()
-		if err != nil {
-			logln("RunStart Error:", err)
-			return
-		}
-		var pngBuf bytes.Buffer
-		err = cover.Wait()
-		if err == nil {
-			buf := bytes.NewBufferString(cmdBuf.String())
-			var coverImage string
-			if e.options.CoverFormat == "png" {
-				img, err := jpeg.Decode(buf)
-				if err == nil { // silently drop it, no image
-					err = png.Encode(&pngBuf, img)
-					if err == nil {
-						coverImage = base64.StdEncoding.EncodeToString(pngBuf.Bytes())
-					}
-				}
-			} else {
-				coverImage = base64.StdEncoding.EncodeToString(cmdBuf.Bytes())
-			}
-
-			metadata.SongInfo.Cover = &coverImage
-		}
-
-		cmdBuf.Reset()
-		pngBuf.Reset()
 	} else {
 		metadata.Origin = &OriginMetadata{
 			Source:   "pipe",

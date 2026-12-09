@@ -14,6 +14,7 @@ import (
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
+	"github.com/botlabs-gg/yagpdb/v2/lib/dca"
 	"github.com/botlabs-gg/yagpdb/v2/soundboard/models"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"github.com/volatiletech/sqlboiler/v4/boil"
@@ -181,7 +182,15 @@ func HandleNew(w http.ResponseWriter, r *http.Request) (web.TemplateData, error)
 
 	destFile.Close()
 
-	if tooBig || err != nil {
+	invalidDCA := false
+	if isDCA && !tooBig && err == nil {
+		if dcaErr := validateDCAFile(fname); dcaErr != nil {
+			invalidDCA = true
+			tmpl.AddAlerts(web.ErrorAlert("Invalid .dca file: " + dcaErr.Error()))
+		}
+	}
+
+	if tooBig || invalidDCA || err != nil {
 		os.Remove(fname)
 		if tooBig {
 			tmpl.AddAlerts(web.ErrorAlert("Max 10MB files allowed"))
@@ -193,6 +202,37 @@ func HandleNew(w http.ResponseWriter, r *http.Request) (web.TemplateData, error)
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyAddedSound, &cplogs.Param{Type: cplogs.ParamTypeString, Value: data.Name}))
 
 	return tmpl, nil
+}
+
+// validateDCAFile checks an uploaded .dca file decodes and fits the duration limit, since it skips
+// the transcoder that enforces both for other uploads.
+func validateDCAFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	const maxFrames = maxSoundDurationSeconds * 1000 / 20
+	decoder := dca.NewDecoder(f)
+	frames := 0
+	for {
+		_, err := decoder.OpusFrame()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return errors.New("it couldn't be decoded")
+		}
+		frames++
+		if frames > maxFrames {
+			return fmt.Errorf("it's longer than %d seconds", maxSoundDurationSeconds)
+		}
+	}
+	if frames == 0 {
+		return errors.New("it has no audio")
+	}
+	return nil
 }
 
 func DownloadNewSoundFile(r io.Reader, w io.Writer, limit int) (tooBig bool, err error) {
