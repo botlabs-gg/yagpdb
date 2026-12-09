@@ -239,7 +239,7 @@ func CheckCanAccessLogs(w http.ResponseWriter, r *http.Request, config *models.G
 		alertLink := fmt.Sprintf(`<a href="%s/login?goto=%s">Login with Discord</a>`, web.BaseURL(), goTo)
 		alertMsg := fmt.Sprintf("This server has restricted log access to members only. Please %s to view this log.", alertLink)
 
-		tmpl.AddAlerts(web.ErrorAlert(alertMsg))
+		tmpl.AddAlerts(&web.Alert{Style: web.AlertDanger, MessageHTML: template.HTML(alertMsg)})
 		return false
 	}
 

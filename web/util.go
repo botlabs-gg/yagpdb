@@ -112,8 +112,8 @@ type Alert struct {
 	Style   string
 	Message string
 
-	// MessageHTML replaces Message on warning and info alerts, which are rendered on the page rather than as popups.
-	MessageHTML template.HTML `json:"-"`
+	// MessageHTML is trusted markup that replaces Message, never put user input in it unescaped.
+	MessageHTML template.HTML `json:",omitempty"`
 }
 
 const (

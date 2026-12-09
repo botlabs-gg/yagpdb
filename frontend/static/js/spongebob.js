@@ -157,8 +157,8 @@ function showAlerts(alertsJson) {
 		var notice;
 		if (alert.Style === "success") {
 			notice = new PNotify({
-				title: alert.Message,
-				title_escape: true,
+				title: alert.MessageHTML || alert.Message,
+				title_escape: !alert.MessageHTML,
 				text: "(Click to dismiss)",
 				type: 'success',
 				addclass: 'stack-bar-top click-2-close',
@@ -172,8 +172,8 @@ function showAlerts(alertsJson) {
 			});
 		} else if (alert.Style === "danger") {
 			notice = new PNotify({
-				title: alert.Message,
-				title_escape: true,
+				title: alert.MessageHTML || alert.Message,
+				title_escape: !alert.MessageHTML,
 				text: "Read the docs and contact support if you don't know what went wrong.\n(Click to dismiss)",
 				type: 'error',
 				addclass: 'stack-bar-top click-2-close',
