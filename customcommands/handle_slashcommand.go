@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/common"
@@ -246,10 +248,50 @@ func resolveSlashUser(data *discordgo.ApplicationCommandInteractionData, id int6
 	return &discordgo.User{ID: id}
 }
 
-// buildSlashCommandRequest converts a stored slash command custom command into the
-// discordgo request used to (re)register it with Discord.
+// clampSlashOptionBound keeps bounds saved before they were validated inside Discord's range, since one
+// out of range value makes Discord reject every slash command in the guild.
+func clampSlashOptionBound(v *float64) *float64 {
+	if v == nil || math.IsNaN(*v) {
+		return nil
+	}
+	clamped := max(min(*v, MaxSlashOptionValue), -MaxSlashOptionValue)
+	return &clamped
+}
+
+func clampSlashOptionLength(v *int, lowest int) *int {
+	if v == nil {
+		return nil
+	}
+	clamped := max(min(*v, MaxSlashCommandStringLength), lowest)
+	return &clamped
+}
+
+func buildSlashOptionChoices(o SlashCommandOption) []*discordgo.ApplicationCommandOptionChoice {
+	var choices []*discordgo.ApplicationCommandOptionChoice
+	for _, c := range o.Choices {
+		var value any = c
+		switch o.Type {
+		case int(discordgo.ApplicationCommandOptionInteger):
+			n, err := strconv.ParseInt(strings.TrimSpace(c), 10, 64)
+			if err != nil || !validSlashOptionValue(float64(n)) {
+				continue
+			}
+			value = n
+		case int(discordgo.ApplicationCommandOptionNumber):
+			f, err := strconv.ParseFloat(strings.TrimSpace(c), 64)
+			if err != nil || !validSlashOptionValue(f) {
+				continue
+			}
+			value = f
+		}
+		choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: c, Value: value})
+	}
+	return choices
+}
+
 // buildOptionList converts stored leaf options into discordgo options, sorted
-// required-first (Discord rejects a required option after an optional one).
+// required-first (Discord rejects a required option after an optional one). Fields that
+// don't apply to an option's type are dropped, since imported commands are stored as is.
 func buildOptionList(options []SlashCommandOption) []*discordgo.ApplicationCommandOption {
 	opts := make([]*discordgo.ApplicationCommandOption, 0, len(options))
 	for _, o := range options {
@@ -258,30 +300,22 @@ func buildOptionList(options []SlashCommandOption) []*discordgo.ApplicationComma
 			Name:        strings.ToLower(o.Name),
 			Description: o.Description,
 			Required:    o.Required,
-			MinValue:    o.MinValue,
-			MinLength:   o.MinLength,
-			MaxLength:   o.MaxLength,
 		}
-		if o.MaxValue != nil {
-			ao.MaxValue = *o.MaxValue
-		}
-		for _, c := range o.Choices {
-			// the choice value type must match the option type (string/int/number).
-			var value any = c
-			switch o.Type {
-			case int(discordgo.ApplicationCommandOptionInteger):
-				if n, err := strconv.ParseInt(strings.TrimSpace(c), 10, 64); err == nil {
-					value = n
-				}
-			case int(discordgo.ApplicationCommandOptionNumber):
-				if f, err := strconv.ParseFloat(strings.TrimSpace(c), 64); err == nil {
-					value = f
+		switch ao.Type {
+		case discordgo.ApplicationCommandOptionString:
+			ao.Choices = buildSlashOptionChoices(o)
+			ao.MinLength = clampSlashOptionLength(o.MinLength, 0)
+			ao.MaxLength = clampSlashOptionLength(o.MaxLength, 1)
+		case discordgo.ApplicationCommandOptionInteger, discordgo.ApplicationCommandOptionNumber:
+			ao.Choices = buildSlashOptionChoices(o)
+			ao.MinValue = clampSlashOptionBound(o.MinValue)
+			ao.MaxValue = clampSlashOptionBound(o.MaxValue)
+		case discordgo.ApplicationCommandOptionChannel:
+			for _, ct := range o.ChannelTypes {
+				if validSlashChannelTypes[ct] {
+					ao.ChannelTypes = append(ao.ChannelTypes, discordgo.ChannelType(ct))
 				}
 			}
-			ao.Choices = append(ao.Choices, &discordgo.ApplicationCommandOptionChoice{Name: c, Value: value})
-		}
-		for _, ct := range o.ChannelTypes {
-			ao.ChannelTypes = append(ao.ChannelTypes, discordgo.ChannelType(ct))
 		}
 		opts = append(opts, ao)
 	}
@@ -293,9 +327,13 @@ func buildOptionList(options []SlashCommandOption) []*discordgo.ApplicationComma
 	return opts
 }
 
+// buildSlashCommandRequest converts a stored slash command custom command into the
+// discordgo request used to (re)register it with Discord.
 func buildSlashCommandRequest(cc *models.CustomCommand) *discordgo.CreateApplicationCommandRequest {
-	stored := parseSlashCommandData(cc)
+	return buildSlashCommandRequestFromData(cc.TextTrigger, parseSlashCommandData(cc))
+}
 
+func buildSlashCommandRequestFromData(name string, stored slashCommandData) *discordgo.CreateApplicationCommandRequest {
 	var opts []*discordgo.ApplicationCommandOption
 	if len(stored.Subcommands) > 0 {
 		// A command that owns subcommands carries one SUB_COMMAND option per
@@ -324,7 +362,7 @@ func buildSlashCommandRequest(cc *models.CustomCommand) *discordgo.CreateApplica
 
 	defaultPermission := true
 	return &discordgo.CreateApplicationCommandRequest{
-		Name:              strings.ToLower(cc.TextTrigger),
+		Name:              strings.ToLower(name),
 		Description:       common.CutStringShort(description, MaxSlashCommandDescription),
 		Options:           opts,
 		DefaultPermission: &defaultPermission,
@@ -340,6 +378,22 @@ func handleResyncGuildSlashCommands(evt *pubsub.Event) {
 		return
 	}
 	resyncGuildSlashCommands(guildID)
+}
+
+// slashCommandTextLength counts the characters Discord adds up against MaxSlashCommandTotalLength.
+func slashCommandTextLength(req *discordgo.CreateApplicationCommandRequest) int {
+	return utf8.RuneCountInString(req.Name) + utf8.RuneCountInString(req.Description) + slashOptionsTextLength(req.Options)
+}
+
+func slashOptionsTextLength(opts []*discordgo.ApplicationCommandOption) int {
+	total := 0
+	for _, o := range opts {
+		total += utf8.RuneCountInString(o.Name) + utf8.RuneCountInString(o.Description) + slashOptionsTextLength(o.Options)
+		for _, c := range o.Choices {
+			total += utf8.RuneCountInString(c.Name) + utf8.RuneCountInString(fmt.Sprint(c.Value))
+		}
+	}
+	return total
 }
 
 func resyncGuildSlashCommands(guildID int64) {
@@ -360,7 +414,12 @@ func resyncGuildSlashCommands(guildID int64) {
 
 	set := make([]*discordgo.CreateApplicationCommandRequest, 0, len(cmds))
 	for _, cc := range cmds {
-		set = append(set, buildSlashCommandRequest(cc))
+		req := buildSlashCommandRequest(cc)
+		if slashCommandTextLength(req) > MaxSlashCommandTotalLength {
+			logger.WithField("guild", guildID).WithField("cc_id", cc.LocalID).Warn("skipping slash command cc over discord's total length limit")
+			continue
+		}
+		set = append(set, req)
 	}
 
 	// Context menu (USER/MESSAGE) commands are also guild application commands and must

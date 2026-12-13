@@ -188,6 +188,7 @@ const (
 	MaxSlashCommandChoices      = 25
 	MaxSlashCommandChoiceLength = 100
 	MaxSlashCommandStringLength = 6000
+	MaxSlashCommandTotalLength  = 8000
 )
 
 type CustomCommand struct {
@@ -436,6 +437,13 @@ func parseIntPtr(raw string) *int {
 		return &v
 	}
 	return nil
+}
+
+// MaxSlashOptionValue is the largest magnitude Discord accepts for numeric option bounds and choices.
+const MaxSlashOptionValue = 1<<53 - 1
+
+func validSlashOptionValue(v float64) bool {
+	return !math.IsNaN(v) && v >= -MaxSlashOptionValue && v <= MaxSlashOptionValue
 }
 
 func parseFloatPtr(raw string) *float64 {
@@ -709,6 +717,10 @@ func validateSlashCommandData(guildID int64, name string, data slashCommandData,
 		return false, msg
 	}
 
+	if slashCommandTextLength(buildSlashCommandRequestFromData(name, data)) > MaxSlashCommandTotalLength {
+		return false, fmt.Sprintf("The command's names, descriptions and choices can total at most %d characters", MaxSlashCommandTotalLength)
+	}
+
 	existing, err := models.CustomCommands(qm.Where("guild_id = ? AND trigger_type = ? AND local_id != ?", guildID, int(CommandTriggerSlash), currentLocalID)).AllG(context.Background())
 	if err != nil {
 		logger.WithError(err).WithField("guild", guildID).Error("failed fetching existing slash command ccs for validation")
@@ -763,6 +775,26 @@ func validateSlashOptionList(options []SlashCommandOption) (ok bool, errMsg stri
 			return false, fmt.Sprintf("Invalid type for option %q", oname)
 		}
 
+		optType := discordgo.ApplicationCommandOptionType(opt.Type)
+		isNumeric := optType == discordgo.ApplicationCommandOptionInteger || optType == discordgo.ApplicationCommandOptionNumber
+		if len(opt.Choices) > 0 && !isNumeric && optType != discordgo.ApplicationCommandOptionString {
+			return false, fmt.Sprintf("Only text, integer and number options can have choices, option %q cannot", oname)
+		}
+		if (opt.MinValue != nil || opt.MaxValue != nil) && !isNumeric {
+			return false, fmt.Sprintf("Only integer and number options can have min and max values, option %q cannot", oname)
+		}
+		if (opt.MinLength != nil || opt.MaxLength != nil) && optType != discordgo.ApplicationCommandOptionString {
+			return false, fmt.Sprintf("Only text options can have min and max lengths, option %q cannot", oname)
+		}
+		if len(opt.ChannelTypes) > 0 && optType != discordgo.ApplicationCommandOptionChannel {
+			return false, fmt.Sprintf("Only channel options can have channel types, option %q cannot", oname)
+		}
+		for _, ct := range opt.ChannelTypes {
+			if !validSlashChannelTypes[ct] {
+				return false, fmt.Sprintf("Option %q has an invalid channel type", oname)
+			}
+		}
+
 		if len(opt.Choices) > MaxSlashCommandChoices {
 			return false, fmt.Sprintf("Option %q can have at most %d choices", oname, MaxSlashCommandChoices)
 		}
@@ -775,24 +807,43 @@ func validateSlashOptionList(options []SlashCommandOption) (ok bool, errMsg stri
 			}
 			// Integer/Number choice values must parse to the matching numeric type.
 			if opt.Type == int(discordgo.ApplicationCommandOptionInteger) {
-				if _, err := strconv.ParseInt(strings.TrimSpace(c), 10, 64); err != nil {
+				n, err := strconv.ParseInt(strings.TrimSpace(c), 10, 64)
+				if err != nil {
 					return false, fmt.Sprintf("Choice %q on option %q must be a whole number", c, oname)
 				}
+				if !validSlashOptionValue(float64(n)) {
+					return false, fmt.Sprintf("Choice %q on option %q must be between -%d and %d", c, oname, int64(MaxSlashOptionValue), int64(MaxSlashOptionValue))
+				}
 			} else if opt.Type == int(discordgo.ApplicationCommandOptionNumber) {
-				if _, err := strconv.ParseFloat(strings.TrimSpace(c), 64); err != nil {
-					return false, fmt.Sprintf("Choice %q on option %q must be a number", c, oname)
+				f, err := strconv.ParseFloat(strings.TrimSpace(c), 64)
+				if err != nil || !validSlashOptionValue(f) {
+					return false, fmt.Sprintf("Choice %q on option %q must be a number between -%d and %d", c, oname, int64(MaxSlashOptionValue), int64(MaxSlashOptionValue))
 				}
 			}
 		}
 
+		for _, bound := range []*float64{opt.MinValue, opt.MaxValue} {
+			if bound == nil {
+				continue
+			}
+			if !validSlashOptionValue(*bound) {
+				return false, fmt.Sprintf("Min and max values for option %q must be between -%d and %d", oname, int64(MaxSlashOptionValue), int64(MaxSlashOptionValue))
+			}
+			if opt.Type == int(discordgo.ApplicationCommandOptionInteger) && *bound != math.Trunc(*bound) {
+				return false, fmt.Sprintf("Min and max values for option %q must be whole numbers", oname)
+			}
+		}
 		if opt.MinValue != nil && opt.MaxValue != nil && *opt.MinValue > *opt.MaxValue {
 			return false, fmt.Sprintf("Min value cannot be greater than max value for option %q", oname)
 		}
 		if opt.MinLength != nil && opt.MaxLength != nil && *opt.MinLength > *opt.MaxLength {
 			return false, fmt.Sprintf("Min length cannot be greater than max length for option %q", oname)
 		}
-		if (opt.MinLength != nil && *opt.MinLength < 0) || (opt.MaxLength != nil && *opt.MaxLength > MaxSlashCommandStringLength) {
-			return false, fmt.Sprintf("Length constraints for option %q must be between 0 and %d", oname, MaxSlashCommandStringLength)
+		if opt.MinLength != nil && (*opt.MinLength < 0 || *opt.MinLength > MaxSlashCommandStringLength) {
+			return false, fmt.Sprintf("Min length for option %q must be between 0 and %d", oname, MaxSlashCommandStringLength)
+		}
+		if opt.MaxLength != nil && (*opt.MaxLength < 1 || *opt.MaxLength > MaxSlashCommandStringLength) {
+			return false, fmt.Sprintf("Max length for option %q must be between 1 and %d", oname, MaxSlashCommandStringLength)
 		}
 	}
 

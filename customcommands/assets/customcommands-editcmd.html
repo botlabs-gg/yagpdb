@@ -1413,6 +1413,39 @@
     // Client-side validation mirroring the server rules in validateSlashCommandData.
     // Discord's name pattern (lowercased). \p{L}\p{N} need the unicode flag.
     var SLASH_NAME_RE = /^[-_\p{L}\p{N}]{1,32}$/u;
+    var SLASH_MAX_VALUE = Number.MAX_SAFE_INTEGER;
+    var SLASH_MAX_TOTAL_LENGTH = 8000;
+
+    function slashValueInRange(n) {
+        return Number.isFinite(n) && n >= -SLASH_MAX_VALUE && n <= SLASH_MAX_VALUE;
+    }
+
+    function slashIntegerInRange(text) {
+        if (!/^[-+]?\d+$/.test(text)) return false;
+        const n = BigInt(text);
+        return n >= -BigInt(SLASH_MAX_VALUE) && n <= BigInt(SLASH_MAX_VALUE);
+    }
+
+    function slashChoiceLines(row) {
+        const choicesEl = row.querySelector('[data-slash-field="choices"]');
+        return (choicesEl ? choicesEl.value : '').split('\n').map((s) => s.trim()).filter((s) => s !== '');
+    }
+
+    // Mirrors slashCommandTextLength on the server: names, descriptions and choice names and values.
+    function slashOptionRowTextLength(row) {
+        const name = (row.querySelector('[data-slash-field="name"]') || {}).value || '';
+        if (name.trim() === '') return 0;
+        const desc = (row.querySelector('[data-slash-field="description"]') || {}).value || '';
+        const t = (row.querySelector('[data-slash-field="type"]') || {}).value || '';
+        let total = [...name.trim()].length + [...desc].length;
+        if (t === 'string_menu' || t === 'integer_menu' || t === 'number_menu') {
+            slashChoiceLines(row).forEach((c) => {
+                const value = t === 'string_menu' ? c : String(Number(c));
+                total += [...c].length + [...value].length;
+            });
+        }
+        return total;
+    }
 
     function slashEscapeHtml(s) {
         return String(s).replace(/[&<>"']/g, function (c) {
@@ -1424,33 +1457,50 @@
         if (el) el.classList.toggle('is-invalid', !!invalid);
     }
 
+    // Mirrors SlashCommandOptionForm.isEmpty: a row is only dropped when every field is blank.
+    function slashOptionRowIsEmpty(row) {
+        return Array.from(row.querySelectorAll('[data-slash-field]')).every((el) => {
+            const field = el.getAttribute('data-slash-field');
+            if (field === 'type' || field === 'required') return true;
+            if (el.multiple) return el.selectedOptions.length === 0;
+            return el.value.trim() === '';
+        });
+    }
+
     // Validates a single option row, pushing messages into errors and marking offending
     // inputs. seen tracks duplicate names within the row's scope (command or subcommand).
     // labelPrefix prefixes messages so subcommand errors are distinguishable.
-    function slashValidateOptionRow(row, seen, errors, labelPrefix) {
+    function slashValidateOptionRow(row, position, seen, errors, labelPrefix) {
         const nIn = row.querySelector('[data-slash-field="name"]');
         const dIn = row.querySelector('[data-slash-field="description"]');
         const tSel = row.querySelector('[data-slash-field="type"]');
         const oname = (nIn ? nIn.value : '').trim();
-        if (oname === '') return; // blank rows are dropped server-side
-        const label = labelPrefix + 'argument "' + oname + '"';
+        if (slashOptionRowIsEmpty(row)) return; // blank rows are dropped server-side
+        const label = labelPrefix + (oname === '' ? 'argument ' + position : 'argument "' + oname + '"');
+        const Label = label.charAt(0).toUpperCase() + label.slice(1);
 
-        if (!SLASH_NAME_RE.test(oname)) {
+        if (oname === '') {
+            errors.push(Label + ' needs a name.');
+            slashMark(nIn, true);
+        } else if (!SLASH_NAME_RE.test(oname)) {
             errors.push(labelPrefix + 'argument name "' + oname + '" must be 1-32 characters: letters, numbers, dashes and underscores.');
             slashMark(nIn, true);
         } else if (oname !== oname.toLowerCase()) {
             errors.push(labelPrefix + 'argument name "' + oname + '" must be lowercase.');
             slashMark(nIn, true);
         }
-        if (seen[oname]) {
+        if (oname !== '' && seen[oname]) {
             errors.push(labelPrefix + 'duplicate argument name "' + oname + '".');
             slashMark(nIn, true);
         }
-        seen[oname] = true;
+        if (oname !== '') seen[oname] = true;
 
         const odesc = (dIn ? dIn.value : '').trim();
-        if (odesc.length < 1 || odesc.length > 100) {
-            errors.push('Description for ' + label + ' must be between 1 and 100 characters.');
+        if (odesc.length < 1) {
+            errors.push(Label + ' needs a description.');
+            slashMark(dIn, true);
+        } else if (odesc.length > 100) {
+            errors.push('Description for ' + label + ' must be at most 100 characters.');
             slashMark(dIn, true);
         }
 
@@ -1471,12 +1521,15 @@
                 errors.push('Each choice on ' + label + ' must be at most 100 characters.');
                 slashMark(choicesEl, true);
             }
-            if (t === 'integer_menu' && lines.some((l) => !/^-?\d+$/.test(l))) {
+            if (t === 'integer_menu' && lines.some((l) => !/^[-+]?\d+$/.test(l))) {
                 errors.push('Each choice on ' + label + ' must be a whole number.');
                 slashMark(choicesEl, true);
+            } else if (t === 'integer_menu' && lines.some((l) => !slashIntegerInRange(l))) {
+                errors.push('Each choice on ' + label + ' must be between -' + SLASH_MAX_VALUE + ' and ' + SLASH_MAX_VALUE + '.');
+                slashMark(choicesEl, true);
             }
-            if (t === 'number_menu' && lines.some((l) => isNaN(Number(l)))) {
-                errors.push('Each choice on ' + label + ' must be a number.');
+            if (t === 'number_menu' && lines.some((l) => !slashValueInRange(Number(l)))) {
+                errors.push('Each choice on ' + label + ' must be a number between -' + SLASH_MAX_VALUE + ' and ' + SLASH_MAX_VALUE + '.');
                 slashMark(choicesEl, true);
             }
         } else if (t === 'string') {
@@ -1484,12 +1537,18 @@
             const maxL = row.querySelector('[data-slash-field="max_length"]');
             const minv = minL && minL.value.trim() !== '' ? parseInt(minL.value, 10) : null;
             const maxv = maxL && maxL.value.trim() !== '' ? parseInt(maxL.value, 10) : null;
-            if (minv !== null && minv < 0) {
-                errors.push('Min length for ' + label + ' cannot be negative.');
+            if (minL && minL.value.trim() !== '' && !/^[-+]?\d+$/.test(minL.value.trim())) {
+                errors.push('Min length for ' + label + ' must be a whole number.');
+                slashMark(minL, true);
+            } else if (minv !== null && (minv < 0 || minv > 6000)) {
+                errors.push('Min length for ' + label + ' must be between 0 and 6000.');
                 slashMark(minL, true);
             }
-            if (maxv !== null && maxv > 6000) {
-                errors.push('Max length for ' + label + ' cannot exceed 6000.');
+            if (maxL && maxL.value.trim() !== '' && !/^[-+]?\d+$/.test(maxL.value.trim())) {
+                errors.push('Max length for ' + label + ' must be a whole number.');
+                slashMark(maxL, true);
+            } else if (maxv !== null && (maxv < 1 || maxv > 6000)) {
+                errors.push('Max length for ' + label + ' must be between 1 and 6000.');
                 slashMark(maxL, true);
             }
             if (minv !== null && maxv !== null && minv > maxv) {
@@ -1502,6 +1561,16 @@
             const maxV = row.querySelector('[data-slash-field="max_value"]');
             const minn = minV && minV.value.trim() !== '' ? parseFloat(minV.value) : null;
             const maxn = maxV && maxV.value.trim() !== '' ? parseFloat(maxV.value) : null;
+            [[minV, minn, 'Min'], [maxV, maxn, 'Max']].forEach(([el, n, which]) => {
+                if (n === null) return;
+                if (!slashValueInRange(n)) {
+                    errors.push(which + ' value for ' + label + ' must be between -' + SLASH_MAX_VALUE + ' and ' + SLASH_MAX_VALUE + '.');
+                    slashMark(el, true);
+                } else if (t === 'integer' && !Number.isInteger(n)) {
+                    errors.push(which + ' value for ' + label + ' must be a whole number.');
+                    slashMark(el, true);
+                }
+            });
             if (minn !== null && maxn !== null && minn > maxn) {
                 errors.push('Min value cannot exceed max value for ' + label + '.');
                 slashMark(minV, true);
@@ -1547,10 +1616,12 @@
         }
 
         const useSubs = document.getElementById('slash_use_subcommands').checked;
+        let totalLength = [...name].length + [...desc].length;
         if (!useSubs) {
             const seen = {};
-            document.querySelectorAll('#slash-options-list .slash-option-row').forEach((row) => {
-                slashValidateOptionRow(row, seen, errors, '');
+            document.querySelectorAll('#slash-options-list .slash-option-row').forEach((row, i) => {
+                slashValidateOptionRow(row, i + 1, seen, errors, '');
+                totalLength += slashOptionRowTextLength(row);
             });
         } else {
             const cards = document.querySelectorAll('#slash-subcommands-list .slash-subcommand-card');
@@ -1585,11 +1656,17 @@
                     slashMark(dIn, true);
                 }
 
+                totalLength += [...sname].length + [...(dIn ? dIn.value : '')].length;
                 const seen = {};
-                card.querySelectorAll('.slash-subcommand-options .slash-option-row').forEach((row) => {
-                    slashValidateOptionRow(row, seen, errors, slabel + ' ');
+                card.querySelectorAll('.slash-subcommand-options .slash-option-row').forEach((row, i) => {
+                    slashValidateOptionRow(row, i + 1, seen, errors, slabel + ' ');
+                    totalLength += slashOptionRowTextLength(row);
                 });
             });
+        }
+
+        if (totalLength > SLASH_MAX_TOTAL_LENGTH) {
+            errors.push('The command\'s names, descriptions and choices add up to ' + totalLength + ' characters, Discord allows at most ' + SLASH_MAX_TOTAL_LENGTH + '.');
         }
 
         if (errors.length) {

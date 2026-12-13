@@ -141,7 +141,7 @@ func TestBuildSlashCommandRequestMapsExtras(t *testing.T) {
 	if byName["len"].MinLength == nil || *byName["len"].MinLength != 2 || byName["len"].MaxLength == nil || *byName["len"].MaxLength != 50 {
 		t.Errorf("length not mapped: %+v", byName["len"])
 	}
-	if byName["num"].MinValue == nil || *byName["num"].MinValue != 1 || byName["num"].MaxValue != 10 {
+	if byName["num"].MinValue == nil || *byName["num"].MinValue != 1 || byName["num"].MaxValue == nil || *byName["num"].MaxValue != 10 {
 		t.Errorf("value not mapped: %+v", byName["num"])
 	}
 }
