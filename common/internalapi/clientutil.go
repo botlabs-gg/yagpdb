@@ -3,7 +3,9 @@ package internalapi
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"net/http"
+	"time"
 
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/common"
@@ -12,6 +14,24 @@ import (
 var (
 	ErrServerError     = errors.New("internal api server is having issues")
 	ErrCantFindAddress = errors.New("can't find address for provided shard")
+)
+
+// A node that stops responding must not hold up the callers, the web dashboard falls back to the discord api on errors and
+// would otherwise wait until cloudflare gives up with a 524. Reads only look at the node's state, writes can call discord.
+var (
+	readTimeout  = 5 * time.Second
+	writeTimeout = 30 * time.Second
+
+	clientTransport = &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          200,
+		MaxIdleConnsPerHost:   20,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: writeTimeout,
+	}
+	readClient  = &http.Client{Timeout: readTimeout, Transport: clientTransport}
+	writeClient = &http.Client{Timeout: writeTimeout, Transport: clientTransport}
 )
 
 func GetServerAddrForGuild(guildID int64) string {
@@ -43,7 +63,7 @@ func GetWithShard(shard int, url string, dest any) error {
 }
 
 func GetWithAddress(addr string, url string, dest any) error {
-	resp, err := http.Get("http://" + addr + "/" + url)
+	resp, err := readClient.Get("http://" + addr + "/" + url)
 	if err != nil {
 		return err
 	}
@@ -89,7 +109,7 @@ func PostWithAddress(serverAddr string, url string, bodyData any, dest any) erro
 			return err
 		}
 	}
-	resp, err := http.Post("http://"+serverAddr+"/"+url, "application/json", &bodyBuf)
+	resp, err := writeClient.Post("http://"+serverAddr+"/"+url, "application/json", &bodyBuf)
 	if err != nil {
 		return err
 	}
