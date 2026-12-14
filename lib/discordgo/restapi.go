@@ -56,8 +56,46 @@ const discordEpochMillis = 1420070400000
 // minRateLimitRetryAfter is the shortest wait in seconds after a 429 that doesn't say how long to wait.
 const minRateLimitRetryAfter = 1.0
 
+func interactionCreatedAt(interactionID int64) time.Time {
+	return time.UnixMilli((interactionID >> 22) + discordEpochMillis)
+}
+
 func interactionAge(interactionID int64) time.Duration {
-	return time.Since(time.UnixMilli((interactionID >> 22) + discordEpochMillis))
+	return time.Since(interactionCreatedAt(interactionID))
+}
+
+// ProbeAPIReachable checks whether an IP block has been lifted with one unauthenticated GET per path, relative to the api
+// base, skipping the ratelimiter. Anything but a 429 means discord answered, even an error for a made up id.
+func (s *Session) ProbeAPIReachable(paths ...string) bool {
+	for _, path := range paths {
+		req, err := http.NewRequest("GET", EndpointAPI+path, nil)
+		if err != nil {
+			return false
+		}
+		req.Header.Set("User-Agent", fmt.Sprintf("DiscordBot (https://github.com/botlabs-gg/discordgo, v%s)", VERSION))
+
+		resp, err := s.Client.Do(req)
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return false
+		}
+	}
+	return true
+}
+
+// IsInteractionGone reports whether err means the interaction can no longer be responded to, so any
+// further request with its token will fail too.
+func IsInteractionGone(err error) bool {
+	if errors.Cause(err) == ErrInteractionExpired {
+		return true
+	}
+	if restErr, ok := errors.Cause(err).(*RESTError); ok && restErr.Message != nil {
+		return restErr.Message.Code == ErrCodeUnknownInteraction || restErr.Message.Code == ErrCodeUnknownWebhook
+	}
+	return false
 }
 
 // Request is the same as RequestWithBucketID but the bucket id is the same as the urlStr
@@ -109,7 +147,7 @@ func (s *Session) RequestWithBucket(method, urlStr, contentType string, b []byte
 		}
 
 		if err != nil {
-			s.log(LogError, "Request error, retrying (%s %s, attempt %d): %v", method, redactRequestURL(urlStr), i+1, err)
+			s.log(LogError, "Request error, retrying (%s %s, attempt %d): %v", method, RedactRequestURL(urlStr), i+1, err)
 		}
 
 		if ratelimited {
@@ -123,8 +161,8 @@ func (s *Session) RequestWithBucket(method, urlStr, contentType string, b []byte
 	return
 }
 
-// redactRequestURL strips the query and the tokens webhook and interaction urls carry, so the url can be logged.
-func redactRequestURL(urlStr string) string {
+// RedactRequestURL strips the query and the tokens webhook and interaction urls carry, so the url can be logged.
+func RedactRequestURL(urlStr string) string {
 	path, _, _ := strings.Cut(strings.TrimPrefix(urlStr, EndpointAPI), "?")
 	parts := strings.Split(path, "/")
 	if len(parts) > 2 && (parts[0] == "webhooks" || parts[0] == "interactions") {
@@ -147,6 +185,9 @@ func (s *Session) doRequest(method, urlStr, contentType string, b []byte, header
 	}
 
 	req, resp, err := s.innerDoRequest(method, urlStr, contentType, b, headers, bucket)
+	if err == ErrInteractionExpired {
+		return nil, false, false, err
+	}
 	if err != nil {
 		return nil, true, false, err
 	}
@@ -191,7 +232,7 @@ func (s *Session) doRequest(method, urlStr, contentType string, b []byte, header
 			headerRetryAfter, _ := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64)
 			rl.RetryAfter = max(headerRetryAfter, minRateLimitRetryAfter)
 			rl.Global = true
-			s.log(LogError, "429 without a retry_after in the body, pausing every request for %s, body: %q, url: %s", rl.RetryAfterDur(), string(response), urlStr)
+			s.log(LogError, "429 without a retry_after in the body, pausing every request for %s, body: %q, url: %s", rl.RetryAfterDur(), string(response), RedactRequestURL(urlStr))
 		}
 		err = nil
 
@@ -204,7 +245,10 @@ func (s *Session) doRequest(method, urlStr, contentType string, b []byte, header
 		s.log(LogInformational, "Rate Limiting %s, retry in %s", urlStr, rl.RetryAfterDur())
 		s.handleEvent(rateLimitEventType, &RateLimit{TooManyRequests: &rl, URL: urlStr})
 
-		time.Sleep(rl.RetryAfterDur())
+		// a global pause is waited out when the bucket is locked for the retry, which also notices it being lifted early
+		if !rl.Global {
+			time.Sleep(rl.RetryAfterDur())
+		}
 		// we can make the above smarter
 		// this method can cause longer delays than required
 		return nil, true, true, nil
@@ -237,6 +281,10 @@ func (s *Session) innerDoRequest(method, urlStr, contentType string, b []byte, h
 			s.log(LogError, "failed unlocking ratelimit bucket: %v", err)
 		}
 	}()
+
+	if bucket.Expired() {
+		return nil, nil, ErrInteractionExpired
+	}
 
 	if s.Debug {
 		log.Printf("API REQUEST %8s :: %s\n", method, urlStr)
@@ -3255,18 +3303,22 @@ func (s *Session) CreateInteractionResponse(interactionID int64, token string, d
 		}
 	}
 
-	if len(files) > 0 {
-		contentType, body, err := MultipartBodyWithJSON(data, files)
-		if err != nil {
-			return err
-		}
+	// every interaction gets its own bucket, a shared one makes each response wait for all the others before it
+	bucket := s.Ratelimiter.GetBucketWithDeadline(EndpointInteractionCallback(interactionID, ""), interactionCreatedAt(interactionID).Add(InteractionResponseDeadline))
 
-		_, err = s.request("POST", EndpointInteractionCallback(interactionID, token), contentType, body, nil, EndpointInteractionCallback(0, ""))
+	contentType := "application/json"
+	var body []byte
+	if len(files) > 0 {
+		contentType, body, err = MultipartBodyWithJSON(data, files)
+	} else {
+		body, err = json.Marshal(data)
+	}
+	if err != nil {
 		return err
 	}
 
-	_, err = s.RequestWithBucketID("POST", EndpointInteractionCallback(interactionID, token), data, nil, EndpointInteractionCallback(0, ""))
-	return
+	_, err = s.RequestWithBucket("POST", EndpointInteractionCallback(interactionID, token), contentType, body, nil, bucket)
+	return err
 }
 
 // GetOriginalInteractionResponse Returns the initial Interaction response. Functions the same as Get Webhook Message.

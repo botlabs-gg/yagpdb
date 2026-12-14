@@ -377,6 +377,10 @@ func (s *StdResponseSender) SendResponse(cmdData *Data, resp any, err error) err
 		log.Printf("[DCMD]: Command %q returned an error: %s", cmdData.Cmd.FormatNames(false, "/"), err)
 	}
 
+	if cmdData.TriggerType == TriggerTypeSlashCommands && discordgo.IsInteractionGone(err) {
+		return nil
+	}
+
 	var errR error
 	if resp == nil && err != nil {
 		_, errR = SendResponseInterface(cmdData, fmt.Sprintf("%q command returned an error: %s", cmdData.Cmd.FormatNames(false, "/"), err), true)

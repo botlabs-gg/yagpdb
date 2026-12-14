@@ -25,7 +25,15 @@ type RateLimiter struct {
 
 	MaxConcurrentRequests int
 	numConcurrentLocks    *int32
+
+	lastSweep time.Time
 }
+
+// Buckets are made per interaction and per webhook token, so idle ones are removed to keep the map from growing forever.
+const (
+	bucketSweepInterval = time.Minute
+	bucketIdleTTL       = 10 * time.Minute
+)
 
 // NewRatelimiter returns a new RateLimiter
 func NewRatelimiter() *RateLimiter {
@@ -46,16 +54,46 @@ func NewRatelimiter() *RateLimiter {
 	}
 }
 
+// sweepIdleBuckets must be called with the ratelimiter locked.
+func (r *RateLimiter) sweepIdleBuckets(now time.Time) {
+	r.lastSweep = now
+	for key, b := range r.buckets {
+		if now.Sub(time.Unix(0, atomic.LoadInt64(&b.lastUsed))) < bucketIdleTTL || !b.TryLock() {
+			continue
+		}
+		if !b.reset.After(now) {
+			delete(r.buckets, key)
+		}
+		b.Unlock()
+	}
+}
+
 func (r *RateLimiter) CurrentConcurrentLocks() int {
 	return int(atomic.LoadInt32(r.numConcurrentLocks))
 }
 
 // GetBucket retrieves or creates a bucket
 func (r *RateLimiter) GetBucket(key string) *Bucket {
+	return r.getBucket(key, time.Time{})
+}
+
+// GetBucketWithDeadline retrieves or creates a bucket whose requests are dropped with ErrInteractionExpired once
+// the deadline has passed, including requests that were already waiting on the bucket.
+func (r *RateLimiter) GetBucketWithDeadline(key string, deadline time.Time) *Bucket {
+	return r.getBucket(key, deadline)
+}
+
+func (r *RateLimiter) getBucket(key string, deadline time.Time) *Bucket {
 	r.Lock()
 	defer r.Unlock()
 
+	now := time.Now()
+	if now.Sub(r.lastSweep) >= bucketSweepInterval {
+		r.sweepIdleBuckets(now)
+	}
+
 	if bucket, ok := r.buckets[key]; ok {
+		atomic.StoreInt64(&bucket.lastUsed, now.UnixNano())
 		return bucket
 	}
 
@@ -64,6 +102,8 @@ func (r *RateLimiter) GetBucket(key string) *Bucket {
 		Key:         key,
 		global:      r.global,
 		lockCounter: new(int64),
+		deadline:    deadline,
+		lastUsed:    now.UnixNano(),
 	}
 
 	if r.MaxConcurrentRequests > 0 {
@@ -124,9 +164,7 @@ func (r *RateLimiter) LockBucket(bucketID string) (b *Bucket, lockID int64) {
 func (r *RateLimiter) LockBucketObject(b *Bucket) (lockID int64) {
 	b.Lock()
 
-	if wait := r.GetWaitTime(b, 1); wait > 0 {
-		time.Sleep(wait)
-	}
+	r.waitUntilAllowed(b)
 
 	didWaitForMaxCCR := false
 	if r.MaxConcurrentRequests > 0 {
@@ -145,9 +183,7 @@ func (r *RateLimiter) LockBucketObject(b *Bucket) (lockID int64) {
 
 	if didWaitForMaxCCR {
 		// If things changed while waiting for max ccr (like a global ratelimit)
-		if wait := r.GetWaitTime(b, 1); wait > 0 {
-			time.Sleep(wait)
-		}
+		r.waitUntilAllowed(b)
 	}
 
 	b.Remaining--
@@ -156,8 +192,33 @@ func (r *RateLimiter) LockBucketObject(b *Bucket) (lockID int64) {
 	return counter
 }
 
+// waitUntilAllowed sleeps in short steps so a global pause that is lifted early also ends the wait early.
+func (r *RateLimiter) waitUntilAllowed(b *Bucket) {
+	for {
+		wait := r.GetWaitTime(b, 1)
+		if wait <= 0 {
+			return
+		}
+		time.Sleep(min(wait, time.Second))
+	}
+}
+
 func (r *RateLimiter) SetGlobalTriggered(to time.Time) {
 	atomic.StoreInt64(r.global, to.UnixNano())
+}
+
+// GlobalTriggeredUntil returns when the current global pause ends, which is in the past when there is none.
+func (r *RateLimiter) GlobalTriggeredUntil() time.Time {
+	return time.Unix(0, atomic.LoadInt64(r.global))
+}
+
+// ClearGlobalTriggered lifts the global pause, unless it was extended past until in the meantime.
+func (r *RateLimiter) ClearGlobalTriggered(until time.Time) bool {
+	current := atomic.LoadInt64(r.global)
+	if current > until.UnixNano() {
+		return false
+	}
+	return atomic.CompareAndSwapInt64(r.global, current, 0)
 }
 
 // Bucket represents a ratelimit bucket, each bucket gets ratelimited individually (-global ratelimits)
@@ -174,6 +235,14 @@ type Bucket struct {
 	Userdata        any
 
 	lockCounter *int64
+
+	deadline time.Time
+	lastUsed int64
+}
+
+// Expired reports whether requests on this bucket are past their deadline and can only fail.
+func (b *Bucket) Expired() bool {
+	return !b.deadline.IsZero() && time.Now().After(b.deadline)
 }
 
 // Release unlocks the bucket and reads the headers to update the buckets ratelimit info

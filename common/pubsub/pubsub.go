@@ -89,6 +89,7 @@ func PublishLogErr(evt string, target int64, data any) {
 
 func PollEvents() {
 	AddHandler("global_ratelimit", handleGlobalRatelimtPusub, globalRatelimitTriggeredEventData{})
+	AddHandler("global_ratelimit_lifted", handleGlobalRatelimitLiftedPubsub, globalRatelimitLiftedEventData{})
 	AddHandler("evict_core_config_cache", handleEvictCoreConfigCache, nil)
 	AddHandler("evict_cache_set", handleEvictCacheSet, evictCacheSetData{})
 

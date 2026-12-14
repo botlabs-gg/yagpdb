@@ -7,6 +7,7 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/sirupsen/logrus"
 )
@@ -55,6 +56,7 @@ func RegisterPlugin() {
 		logger.WithError(err).Error("failed initiializing webhook session")
 	}
 	webhookSession.AddHandler(handleWebhookSessionRatelimit)
+	pubsub.RegisterPausableSession(webhookSession)
 
 	innerTransport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,

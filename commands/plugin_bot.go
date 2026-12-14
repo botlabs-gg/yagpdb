@@ -192,6 +192,10 @@ func YAGCommandMiddleware(inner dcmd.RunFunc) dcmd.RunFunc {
 				response.Data = &discordgo.InteractionResponseData{Flags: 64}
 			}
 			err := data.Session.CreateInteractionResponse(data.SlashCommandTriggerData.Interaction.ID, data.SlashCommandTriggerData.Interaction.Token, &response)
+			if discordgo.IsInteractionGone(err) {
+				yc.Logger(data).WithError(err).Warn("Interaction expired before it could be acknowledged")
+				return nil, nil
+			}
 			if err != nil {
 				return nil, err
 			}
