@@ -723,6 +723,10 @@ func (gf *GiveRoleEffect) IsRoleEffect() bool {
 func (gf *GiveRoleEffect) Apply(ctxData *TriggeredRuleData, settings any) error {
 	settingsCast := settings.(*GiveRoleEffectData)
 
+	if ctxData.MS.Member != nil && slices.Contains(ctxData.MS.Member.Roles, settingsCast.Role) {
+		return nil
+	}
+
 	err := common.AddRoleDS(ctxData.MS, settingsCast.Role)
 	if err != nil {
 		if code, _ := common.DiscordError(err); code != 0 {

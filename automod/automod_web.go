@@ -588,6 +588,17 @@ func CheckLimits(exec boil.ContextExecutor, rule *models.AutomodRule, tmpl web.T
 		}
 	}
 
+	numRoleEffects := 0
+	for _, v := range newParts {
+		if isRoleEffectType(v.TypeID) {
+			numRoleEffects++
+		}
+	}
+	if maxRoleEffects := GuildMaxRoleEffects(rule.GuildID); numRoleEffects > maxRoleEffects {
+		tmpl.AddAlerts(web.ErrorAlert(fmt.Sprintf("A rule can have at most %d give or remove role effects (%d for premium), only that many are applied per event", MaxRoleEffects, MaxRoleEffectsPremium)))
+		return newParts, false, nil
+	}
+
 	maxTotalMT := GuildMaxMessageTriggers(rule.GuildID)
 	maxTotalVT := GuildMaxViolationTriggers(rule.GuildID)
 
@@ -625,6 +636,17 @@ func CheckLimits(exec boil.ContextExecutor, rule *models.AutomodRule, tmpl web.T
 	}
 
 	return
+}
+
+func isRoleEffectType(typeID int) bool {
+	for _, p := range RulePartList {
+		if p.ID != typeID {
+			continue
+		}
+		effect, ok := p.Part.(Effect)
+		return ok && effect.IsRoleEffect()
+	}
+	return false
 }
 
 func ReadRuleRowData(guild *dstate.GuildSet, tmpl web.TemplateData, rawData []RuleRowData, form url.Values, namePrefix string) (result []*models.AutomodRuleDatum, validationOK bool, err error) {

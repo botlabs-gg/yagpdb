@@ -3,6 +3,7 @@ package automod
 import (
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/botlabs-gg/yagpdb/v2/automod/models"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
@@ -190,6 +191,9 @@ type TriggeredRuleData struct {
 	StrippedMessageContent string // message content stripped of markdown
 
 	RecursionCounter int
+
+	// RoleEffectsApplied is shared by every ruleset an event triggers, so the role effect limit covers the whole event
+	RoleEffectsApplied *atomic.Int32
 
 	// Gets added to when we recurse using +violation
 	PreviousReasons []string

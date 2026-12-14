@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime/debug"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/analytics"
@@ -29,7 +30,7 @@ func (p *Plugin) BotInit() {
 
 	commands.MessageFilterFuncs = append(commands.MessageFilterFuncs, p.checkMessage)
 
-	eventsystem.AddHandlerAsyncLastLegacy(p, p.handleGuildMemberUpdate, eventsystem.EventGuildMemberUpdate)
+	eventsystem.AddHandlerFirstLegacy(p, p.handleGuildMemberUpdate, eventsystem.EventGuildMemberUpdate)
 	eventsystem.AddHandlerAsyncLastLegacy(p, p.handleMsgUpdate, eventsystem.EventMessageUpdate)
 	eventsystem.AddHandlerAsyncLastLegacy(p, p.handleGuildMemberJoin, eventsystem.EventGuildMemberAdd)
 	eventsystem.AddHandlerAsyncLastLegacy(p, p.handleAutomodExecution, eventsystem.EventAutoModerationActionExecution)
@@ -193,19 +194,22 @@ func (p *Plugin) checkViolationTriggers(ctxData *TriggeredRuleData, violationNam
 	}
 }
 
+// handleGuildMemberUpdate runs before state is updated so it can tell whether the nickname changed. Member updates also
+// come from role changes, including the ones automod makes itself, and checking those again could loop forever.
 func (p *Plugin) handleGuildMemberUpdate(evt *eventsystem.EventData) {
 	evtData := evt.GuildMemberUpdate()
 	member := evtData.Member
+	if member.Nick == "" {
+		return
+	}
 	if member.CommunicationDisabledUntil != nil && member.CommunicationDisabledUntil.After(time.Now()) {
 		return
 	}
-
-	ms := dstate.MemberStateFromMember(evtData.Member)
-	if ms.Member.Nick == "" {
+	if previous := bot.State.GetMember(member.GuildID, member.User.ID); previous != nil && previous.Member != nil && previous.Member.Nick == member.Nick {
 		return
 	}
 
-	p.checkNickname(ms)
+	go p.checkNickname(dstate.MemberStateFromMember(member))
 }
 
 func (p *Plugin) handleGuildMemberJoin(evt *eventsystem.EventData) {
@@ -318,6 +322,7 @@ func (p *Plugin) CheckTriggers(rulesets []*ParsedRuleset, gs *dstate.GuildSet, m
 	}
 
 	activatededRules := false
+	roleEffectsApplied := new(atomic.Int32)
 
 	for _, rs := range rulesets {
 		if !rs.RSModel.Enabled {
@@ -332,6 +337,8 @@ func (p *Plugin) CheckTriggers(rulesets []*ParsedRuleset, gs *dstate.GuildSet, m
 			Ruleset: rs,
 
 			Message: msg,
+
+			RoleEffectsApplied: roleEffectsApplied,
 		}
 
 		// check if we match all conditions, starting with the ruleset conditions
@@ -465,18 +472,19 @@ func (p *Plugin) RulesetRulesTriggeredCondsPassed(ruleset *ParsedRuleset, trigge
 
 	go analytics.RecordActiveUnit(ruleset.RSModel.GuildID, p, "rule_triggered")
 
-	totalRoleEffects := 0
-	maxRoleEffects := GuildMaxRoleEffects(ruleset.RSModel.GuildID)
+	if ctxData.RoleEffectsApplied == nil {
+		ctxData.RoleEffectsApplied = new(atomic.Int32)
+	}
+	maxRoleEffects := int32(GuildMaxRoleEffects(ruleset.RSModel.GuildID))
+	droppedRoleEffects := 0
 	// apply the effects
 	for i, rule := range triggeredRules {
 		ctxData.CurrentRule = rule
 
 		for _, effect := range rule.Effects {
-			if effect.Part.(Effect).IsRoleEffect() {
-				if totalRoleEffects >= maxRoleEffects {
-					continue
-				}
-				totalRoleEffects++
+			if effect.Part.(Effect).IsRoleEffect() && ctxData.RoleEffectsApplied.Add(1) > maxRoleEffects {
+				droppedRoleEffects++
+				continue
 			}
 
 			go func(fx *ParsedPart, ctx *TriggeredRuleData) {
@@ -536,6 +544,10 @@ func (p *Plugin) RulesetRulesTriggeredCondsPassed(ruleset *ParsedRuleset, trigge
 			UserName:      ctxData.MS.User.String(),
 			Extradata:     serializedExtraData,
 		}
+	}
+
+	if droppedRoleEffects > 0 {
+		logger.WithField("guild", ruleset.RSModel.GuildID).WithField("ruleset", ruleset.RSModel.Name).Infof("skipped %d role effects, the limit of %d per event was reached", droppedRoleEffects, maxRoleEffects)
 	}
 
 	tx, err := common.PQ.BeginTx(context.Background(), nil)
