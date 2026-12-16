@@ -35,7 +35,7 @@ import (
 const (
 	PollInterval       = time.Minute
 	maxConcurrentFeeds = 25
-	// each attempt gets feedFetchTimeout, and a fetch may make one through the proxy and a direct one
+	// each attempt gets feedFetchTimeout, and a fetch may make a direct one and one through the proxy
 	feedFetchTimeout  = 30 * time.Second
 	feedFetchDeadline = 2 * feedFetchTimeout
 

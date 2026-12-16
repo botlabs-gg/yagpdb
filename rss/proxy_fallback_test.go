@@ -45,101 +45,84 @@ func doFeedRequest(t *testing.T, clients *feedClients, target string) (*http.Res
 	return resp, err
 }
 
-func TestFeedFetchPrefersProxy(t *testing.T) {
+func TestFeedFetchPrefersDirect(t *testing.T) {
 	proxy, proxyCalls := countingServer(t, http.StatusOK)
 	target, targetCalls := countingServer(t, http.StatusOK)
 
 	resp, err := doFeedRequest(t, newFeedClients(proxy.URL), target.URL)
 	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected a 200 through the proxy, got %v %v", resp, err)
+		t.Fatalf("expected a direct 200, got %v %v", resp, err)
 	}
-	if proxyCalls.Load() != 1 || targetCalls.Load() != 0 {
-		t.Errorf("expected only the proxy to be used, proxy %d direct %d", proxyCalls.Load(), targetCalls.Load())
+	if targetCalls.Load() != 1 || proxyCalls.Load() != 0 {
+		t.Errorf("expected only the direct fetch, direct %d proxy %d", targetCalls.Load(), proxyCalls.Load())
 	}
 }
 
-func TestFeedFetchFallsBackToDirect(t *testing.T) {
-	t.Run("proxy down", func(t *testing.T) {
-		target, targetCalls := countingServer(t, http.StatusOK)
-		resp, err := doFeedRequest(t, newFeedClients(closedURL(t)), target.URL)
+func TestFeedFetchFallsBackToProxy(t *testing.T) {
+	t.Run("host unreachable directly", func(t *testing.T) {
+		proxy, proxyCalls := countingServer(t, http.StatusOK)
+		resp, err := doFeedRequest(t, newFeedClients(proxy.URL), closedURL(t))
 		if err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("expected the direct fetch to succeed, got %v %v", resp, err)
+			t.Fatalf("expected the proxied fetch to succeed, got %v %v", resp, err)
 		}
-		if targetCalls.Load() != 1 {
-			t.Errorf("expected one direct request, got %d", targetCalls.Load())
+		if proxyCalls.Load() != 1 {
+			t.Errorf("expected one proxied request, got %d", proxyCalls.Load())
 		}
 	})
 
-	t.Run("forbidden through the proxy", func(t *testing.T) {
-		proxy, _ := countingServer(t, http.StatusForbidden)
-		target, targetCalls := countingServer(t, http.StatusOK)
+	t.Run("forbidden directly", func(t *testing.T) {
+		proxy, proxyCalls := countingServer(t, http.StatusOK)
+		target, targetCalls := countingServer(t, http.StatusForbidden)
 		resp, err := doFeedRequest(t, newFeedClients(proxy.URL), target.URL)
 		if err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("expected the direct fetch to succeed, got %v %v", resp, err)
+			t.Fatalf("expected the proxied fetch to succeed, got %v %v", resp, err)
 		}
-		if targetCalls.Load() != 1 {
-			t.Errorf("expected one direct request, got %d", targetCalls.Load())
+		if targetCalls.Load() != 1 || proxyCalls.Load() != 1 {
+			t.Errorf("expected one request each way, direct %d proxy %d", targetCalls.Load(), proxyCalls.Load())
 		}
 	})
 
-	t.Run("proxy can't reach an https host", func(t *testing.T) {
-		proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Error(w, "Proxy Error: Destination host connect timeout", http.StatusBadGateway)
-		}))
-		defer proxy.Close()
-
-		var targetCalls atomic.Int32
-		target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			targetCalls.Add(1)
-			w.Write([]byte(testFeedBody))
-		}))
-		defer target.Close()
-
-		clients := newFeedClients(proxy.URL)
-		clients.direct.Transport.(*http.Transport).TLSClientConfig = target.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
-
-		resp, err := doFeedRequest(t, clients, target.URL)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("expected the direct fetch to succeed, got %v %v", resp, err)
-		}
-		if targetCalls.Load() != 1 {
-			t.Errorf("expected one direct request, got %d", targetCalls.Load())
+	t.Run("proxy down too", func(t *testing.T) {
+		_, err := doFeedRequest(t, newFeedClients(closedURL(t)), closedURL(t))
+		if err == nil {
+			t.Fatal("expected an error when neither route works")
 		}
 	})
 }
 
-func TestFeedFetchStaysOnProxy(t *testing.T) {
-	proxy, _ := countingServer(t, http.StatusTooManyRequests)
-	target, targetCalls := countingServer(t, http.StatusOK)
+func TestFeedFetchStaysDirect(t *testing.T) {
+	proxy, proxyCalls := countingServer(t, http.StatusOK)
+	target, _ := countingServer(t, http.StatusTooManyRequests)
 
 	resp, err := doFeedRequest(t, newFeedClients(proxy.URL), target.URL)
 	if err != nil || resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("expected the proxied 429 as is, got %v %v", resp, err)
+		t.Fatalf("expected the direct 429 as is, got %v %v", resp, err)
 	}
-	if targetCalls.Load() != 0 {
-		t.Error("a rate limited fetch was retried directly")
+	if proxyCalls.Load() != 0 {
+		t.Error("a rate limited fetch was retried through the proxy")
 	}
 }
 
-func TestDirectFallbackRefusesPrivateAddresses(t *testing.T) {
+func TestPrivateAddressesAreNotRetriedThroughProxy(t *testing.T) {
 	feedDialContext = common.PublicOnlyDialContext
 	defer func() { feedDialContext = (&net.Dialer{}).DialContext }()
 
+	proxy, proxyCalls := countingServer(t, http.StatusOK)
 	target, targetCalls := countingServer(t, http.StatusOK)
-	_, err := doFeedRequest(t, newFeedClients(closedURL(t)), target.URL)
+	_, err := doFeedRequest(t, newFeedClients(proxy.URL), target.URL)
 	if !errors.Is(err, common.ErrBlockedAddress) {
-		t.Fatalf("expected the direct fallback to refuse loopback, got %v", err)
+		t.Fatalf("expected the direct fetch to refuse loopback, got %v", err)
 	}
-	if targetCalls.Load() != 0 {
-		t.Error("the direct fallback reached a private address")
+	if targetCalls.Load() != 0 || proxyCalls.Load() != 0 {
+		t.Errorf("a private address was fetched, direct %d proxy %d", targetCalls.Load(), proxyCalls.Load())
 	}
 }
 
 func TestFeedFetchWithoutProxyIsDirect(t *testing.T) {
-	target, targetCalls := countingServer(t, http.StatusOK)
+	target, targetCalls := countingServer(t, http.StatusForbidden)
 
 	resp, err := doFeedRequest(t, newFeedClients(""), target.URL)
-	if err != nil || resp.StatusCode != http.StatusOK || targetCalls.Load() != 1 {
-		t.Fatalf("expected one direct fetch, got %v %v, %d calls", resp, err, targetCalls.Load())
+	if err != nil || resp.StatusCode != http.StatusForbidden || targetCalls.Load() != 1 {
+		t.Fatalf("expected the direct 403 as is, got %v %v, %d calls", resp, err, targetCalls.Load())
 	}
 }

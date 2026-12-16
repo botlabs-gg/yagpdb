@@ -20,9 +20,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-var metricDirectFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
-	Name: "yagpdb_rss_direct_fallbacks_total",
-	Help: "RSS feed fetches retried directly after the proxied fetch failed, by result",
+var metricProxyFallbacks = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "yagpdb_rss_proxy_fallbacks_total",
+	Help: "RSS feed fetches retried through the proxy after the direct fetch failed, by result",
 }, []string{"result"})
 
 // feedState is what we remember about a feed url between polls: the validators needed
@@ -106,7 +106,7 @@ func statusLabel(status int) string {
 // feed urls are user supplied, so direct fetches may only reach public addresses
 var feedDialContext = common.PublicOnlyDialContext
 
-// feedClients fetches feeds through the configured proxy, and directly only when that fails
+// feedClients fetches feeds directly, and through the configured proxy only when that fails
 type feedClients struct {
 	proxy  *http.Client
 	direct *http.Client
@@ -155,14 +155,10 @@ func newFeedHTTPClient(transport *http.Transport) *http.Client {
 	}
 }
 
-// do fetches through the proxy and retries directly when the proxy couldn't reach the host or was refused
+// do fetches directly and retries through the proxy when the host couldn't be reached or refused us
 func (c *feedClients) do(req *http.Request) (*http.Response, error) {
-	if c.proxy == nil {
-		return c.direct.Do(req)
-	}
-
-	resp, err := c.proxy.Do(req)
-	if !shouldRetryDirectly(resp, err) {
+	resp, err := c.direct.Do(req)
+	if c.proxy == nil || !shouldRetryThroughProxy(resp, err) {
 		return resp, err
 	}
 
@@ -171,22 +167,34 @@ func (c *feedClients) do(req *http.Request) (*http.Response, error) {
 		resp.Body.Close()
 	}
 
-	directResp, directErr := c.direct.Do(req.Clone(req.Context()))
-	if directErr != nil {
-		metricDirectFallbacks.With(prometheus.Labels{"result": "error"}).Inc()
-	} else {
-		metricDirectFallbacks.With(prometheus.Labels{"result": "ok"}).Inc()
+	directFailure := "no response"
+	if err != nil {
+		directFailure = err.Error()
+	} else if resp != nil {
+		directFailure = resp.Status
 	}
-	return directResp, directErr
+
+	proxyResp, proxyErr := c.proxy.Do(req.Clone(req.Context()))
+
+	l := logger.WithField("host", req.URL.Host).WithField("direct", directFailure)
+	switch {
+	case proxyErr != nil:
+		metricProxyFallbacks.With(prometheus.Labels{"result": "error"}).Inc()
+		l.WithError(proxyErr).Info("RSS feed fetch failed directly and through the proxy")
+	default:
+		metricProxyFallbacks.With(prometheus.Labels{"result": "ok"}).Inc()
+		l.WithField("proxy", proxyResp.Status).Info("RSS feed fetch failed directly, retried through the proxy")
+	}
+	return proxyResp, proxyErr
 }
 
-// shouldRetryDirectly is true when the proxied fetch got no response, which covers the proxy being down and
-// the proxy failing to reach the host, or a 403 that may be a block on the proxy's address. A 429 is left
-// alone, retrying it from another address would dodge the host's rate limit.
-func shouldRetryDirectly(resp *http.Response, err error) bool {
+// shouldRetryThroughProxy is true when the direct fetch got no response, or a 403 that may be a block on our
+// address. A 429 is left alone, retrying it from another address would dodge the host's rate limit, and so are
+// blocked domains and private addresses, which aren't allowed through either route.
+func shouldRetryThroughProxy(resp *http.Response, err error) bool {
 	if err != nil {
 		var blocked *blockedFeedDomainError
-		return !errors.As(err, &blocked)
+		return !errors.As(err, &blocked) && !errors.Is(err, common.ErrBlockedAddress)
 	}
 	return resp.StatusCode == http.StatusForbidden
 }
