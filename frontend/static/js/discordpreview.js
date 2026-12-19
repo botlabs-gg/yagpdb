@@ -93,19 +93,66 @@
                 text.appendChild(div("", it.label || "Action"));
                 if (it.description) text.appendChild(div("mc-v2-overflow-desc", it.description));
                 row.appendChild(text);
-                if (it.style === 3) {
-                    let icon = document.createElement("i");
-                    icon.className = "fas fa-external-link-alt mc-v2-link-icon";
-                    row.appendChild(icon);
-                }
+                if (it.style === 3) row.appendChild(linkArrow());
                 menu.appendChild(row);
             });
         });
 
-        trigger.addEventListener("click", function () { wrap.classList.toggle("mc-open"); });
+        trigger.addEventListener("click", function (e) {
+            e.stopPropagation();
+            let wasOpen = wrap.classList.contains("mc-open");
+            closeOverflowMenus();
+            if (wasOpen) return;
+            wrap.classList.add("mc-open");
+            placeOverflowMenu(trigger, menu);
+        });
         wrap.appendChild(trigger);
         wrap.appendChild(menu);
         return wrap;
+    }
+
+    function linkArrow() {
+        let ns = "http://www.w3.org/2000/svg";
+        let svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("class", "mc-v2-overflow-arrow");
+        let path = document.createElementNS(ns, "path");
+        path.setAttribute("d", "M7 17 17 7M8 7h9v9");
+        path.setAttribute("fill", "none");
+        path.setAttribute("stroke", "currentColor");
+        path.setAttribute("stroke-width", "2");
+        path.setAttribute("stroke-linecap", "round");
+        path.setAttribute("stroke-linejoin", "round");
+        svg.appendChild(path);
+        return svg;
+    }
+
+    // The menu is fixed to the viewport so the preview's scroll area can't clip it. It opens below and
+    // to the right of its button, flipping up or left when that would run off screen.
+    function placeOverflowMenu(trigger, menu) {
+        let margin = 8;
+        let anchor = trigger.getBoundingClientRect();
+        let size = menu.getBoundingClientRect();
+
+        let left = anchor.left;
+        if (left + size.width > window.innerWidth - margin) left = anchor.right - size.width;
+        let top = anchor.bottom + 4;
+        if (top + size.height > window.innerHeight - margin) top = anchor.top - size.height - 4;
+
+        menu.style.left = Math.max(margin, left) + "px";
+        menu.style.top = Math.max(margin, top) + "px";
+    }
+
+    function closeOverflowMenus() {
+        document.querySelectorAll(".mc-v2-overflow.mc-open").forEach(function (m) { m.classList.remove("mc-open"); });
+    }
+
+    // Dashboard pages load this script again on every navigation, so the listeners are only added once.
+    if (!window.YAGOverflowMenuListeners) {
+        window.YAGOverflowMenuListeners = true;
+        document.addEventListener("click", closeOverflowMenus);
+        window.addEventListener("scroll", closeOverflowMenus, true);
+        window.addEventListener("resize", closeOverflowMenus);
     }
 
     let THUMBNAIL_SIZE_CLASSES = { 1: "mc-v2-thumb-large", 2: "mc-v2-thumb-medium", 3: "mc-v2-thumb-medium", 4: "mc-v2-thumb-small" };

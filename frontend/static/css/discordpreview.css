@@ -23,17 +23,19 @@
 .mc-v2-collapsible-text { min-width: 0; }
 .mc-v2-collapsible-body { display: none; padding: 4px 12px 10px 34px; }
 .mc-v2-collapsible-item.mc-open .mc-v2-collapsible-body { display: block; }
-.mc-v2-overflow { position: relative; display: inline-block; }
+.mc-v2-overflow { position: relative; display: inline-flex; }
 .mc-v2-overflow-trigger { cursor: pointer; padding: 8px 12px; }
-.mc-v2-overflow-menu { display: none; position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 200px; background: #111214; border-radius: 8px; padding: 6px; box-shadow: 0 8px 16px rgba(0, 0, 0, .24); }
+.mc-v2-overflow-trigger i { line-height: inherit; }
+.mc-v2-overflow-menu { display: none; position: fixed; z-index: 1050; min-width: 220px; max-width: 320px; background: #111214; border: 1px solid rgba(255, 255, 255, .08); border-radius: 8px; padding: 8px; box-shadow: 0 8px 16px rgba(0, 0, 0, .24); }
 .mc-v2-overflow.mc-open .mc-v2-overflow-menu { display: block; }
-.mc-v2-overflow-group { font-size: .75em; font-weight: 700; text-transform: uppercase; color: #b5bac1; padding: 6px 8px 2px; }
-.mc-v2-overflow-divider { height: 1px; background: #3f4147; margin: 4px 2px; }
-.mc-v2-overflow-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 4px; color: #dbdee1; font-size: .875rem; }
+.mc-v2-overflow-group { font-size: 1rem; font-weight: 500; color: #949ba4; padding: 8px 10px 6px; }
+.mc-v2-overflow-divider { height: 1px; background: #3f4147; margin: 8px 10px; }
+.mc-v2-overflow-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 4px; color: #f2f3f5; font-size: 1rem; font-weight: 500; line-height: 1.25; }
 .mc-v2-overflow-item:hover { background: rgba(78, 80, 88, .4); }
-.mc-v2-overflow-item.mc-danger { color: #f23f42; }
+.mc-v2-overflow-item.mc-danger { color: #f57976; }
 .mc-v2-overflow-text { flex: 1 1 auto; min-width: 0; }
-.mc-v2-overflow-desc { font-size: .8em; color: #b5bac1; }
+.mc-v2-overflow-desc { font-size: .85em; font-weight: 400; color: #b5bac1; margin-top: 2px; }
+.mc-v2-overflow-arrow { flex: 0 0 auto; width: 18px; height: 18px; color: #b5bac1; }
 .mc-v2-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .mc-v2-button { display: inline-flex; align-items: center; padding: 8px 16px; border: 1px solid transparent; border-radius: 8px; font-weight: 500; font-size: .875rem; cursor: default; }
 .mc-v2-link-icon { margin-left: 8px; font-size: .8em; opacity: .85; }
