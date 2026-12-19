@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
@@ -84,5 +85,37 @@ func TestSlice(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestComplexMessageEditClearsComponents(t *testing.T) {
+	cases := []struct {
+		name   string
+		values []any
+		want   string
+	}{
+		{"nil buttons", []any{"content", "x", "buttons", nil}, `"components":[]`},
+		{"empty buttons", []any{"content", "x", "buttons", Slice{}}, `"components":[]`},
+		{"nil menus", []any{"content", "x", "menus", nil}, `"components":[]`},
+		{"nil components", []any{"content", "x", "components", nil}, `"components":[]`},
+		{"no components key", []any{"content", "x"}, ""},
+	}
+
+	for _, c := range cases {
+		msg, err := CreateComplexMessage(c.values...)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+
+		edit, _ := json.Marshal(msg.ToMessageEdit())
+		webhook, _ := json.Marshal(msg.ToWebhookParams())
+		for _, encoded := range []string{string(edit), string(webhook)} {
+			if c.want == "" && strings.Contains(encoded, `"components"`) {
+				t.Errorf("%s: expected components to be left alone, got %s", c.name, encoded)
+			}
+			if c.want != "" && !strings.Contains(encoded, c.want) {
+				t.Errorf("%s: expected %s in %s", c.name, c.want, encoded)
+			}
+		}
 	}
 }

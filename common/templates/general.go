@@ -359,6 +359,7 @@ func CreateComplexMessage(values ...any) (*discordgo.MessageSend, error) {
 			}
 			msg.Flags |= discordgo.MessageFlagsSuppressNotifications
 		case "components":
+			clearComponents(msg)
 			if val == nil {
 				continue
 			}
@@ -386,6 +387,7 @@ func CreateComplexMessage(values ...any) (*discordgo.MessageSend, error) {
 			}
 			msg.Flags |= discordgo.MessageFlagsEphemeral
 		case "buttons":
+			clearComponents(msg)
 			if val == nil {
 				continue
 			}
@@ -416,6 +418,7 @@ func CreateComplexMessage(values ...any) (*discordgo.MessageSend, error) {
 				msg.Components = append(msg.Components, &discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{button}})
 			}
 		case "menus":
+			clearComponents(msg)
 			if val == nil {
 				continue
 			}
@@ -516,6 +519,14 @@ func CreateComplexMessage(values ...any) (*discordgo.MessageSend, error) {
 	}
 
 	return msg, nil
+}
+
+// clearComponents marks the components as set even when nothing is added, so a nil or empty
+// value removes existing components when editing a message.
+func clearComponents(msg *discordgo.MessageSend) {
+	if msg.Components == nil {
+		msg.Components = []discordgo.TopLevelComponent{}
+	}
 }
 
 func parseAllowedMentions(Data any) (*discordgo.AllowedMentions, error) {

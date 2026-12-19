@@ -93,6 +93,8 @@ var (
 		"cradioGroup":      CreateRadioGroup,
 		"ccheckboxGroup":   CreateCheckboxGroup,
 		"ccheckbox":        CreateCheckbox,
+		"coverflowMenu":    CreateOverflowMenu,
+		"ccolorPicker":     CreateColorPicker,
 
 		// message builders
 		"cembed":             CreateEmbed,

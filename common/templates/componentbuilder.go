@@ -275,6 +275,19 @@ func withoutFileComponents(components []discordgo.TopLevelComponent) []discordgo
 			container := *typed
 			container.Components = withoutFileComponents(typed.Components)
 			component = &container
+		case *discordgo.Collapsible:
+			collapsible := *typed
+			collapsible.Items = make([]discordgo.CollapsibleItem, 0, len(typed.Items))
+			for _, item := range typed.Items {
+				item.Components = withoutFileComponents(item.Components)
+				if len(item.Components) > 0 {
+					collapsible.Items = append(collapsible.Items, item)
+				}
+			}
+			if len(collapsible.Items) == 0 {
+				continue
+			}
+			component = &collapsible
 		}
 		result = append(result, component)
 	}
@@ -295,6 +308,8 @@ func componentBuilderKey(component discordgo.MessageComponent) (string, error) {
 		return "separator", nil
 	case *discordgo.Container:
 		return "container", nil
+	case *discordgo.Collapsible:
+		return "collapsible", nil
 	}
 	return "", fmt.Errorf("unsupported component type %d in componentBuilder", component.Type())
 }
@@ -631,6 +646,10 @@ func (e *componentEdit) apply(value any) (result any, found, remove bool, err er
 		return e.section(typed)
 	case *discordgo.Container:
 		return e.container(typed)
+	case *discordgo.Collapsible:
+		return e.collapsible(typed)
+	case *discordgo.OverflowMenu:
+		return e.overflowMenu(typed)
 	case *ComponentBuilder:
 		edited, found, err := e.builder(typed)
 		return edited, found, found && len(edited.Components) == 0, err
@@ -721,8 +740,8 @@ func (e *componentEdit) stringMap(value any, m map[string]any) (any, bool, bool,
 		if !found {
 			continue
 		}
-		if remove && strings.EqualFold(k, "button") {
-			return nil, false, false, errors.New("a section's button can't be deleted, replace it with .Set instead")
+		if remove && (strings.EqualFold(k, "button") || strings.EqualFold(k, "overflow_menu")) {
+			return nil, false, false, errors.New("a section's accessory can't be deleted, replace it with .Set instead")
 		}
 
 		edited := make(SDict, len(m))
@@ -772,7 +791,7 @@ func (e *componentEdit) section(section *discordgo.Section) (any, bool, bool, er
 		return section, false, false, err
 	}
 	if remove {
-		return nil, false, false, errors.New("a section's button can't be deleted, replace it with .Set instead")
+		return nil, false, false, errors.New("a section's accessory can't be deleted, replace it with .Set instead")
 	}
 
 	component, err := toInteractiveComponent(section.Accessory, result)
@@ -811,12 +830,78 @@ func (e *componentEdit) container(container *discordgo.Container) (any, bool, bo
 	return container, false, false, nil
 }
 
+func (e *componentEdit) collapsible(collapsible *discordgo.Collapsible) (any, bool, bool, error) {
+	for i, item := range collapsible.Items {
+		for j, c := range item.Components {
+			result, found, remove, err := e.apply(c)
+			if err != nil {
+				return nil, false, false, err
+			}
+			if !found {
+				continue
+			}
+
+			editedItem := item
+			editedItem.Components = slices.Clone(item.Components)
+			if remove {
+				editedItem.Components = slices.Delete(editedItem.Components, j, j+1)
+			} else {
+				editedItem.Components[j] = result.(discordgo.TopLevelComponent)
+			}
+
+			edited := *collapsible
+			edited.Items = slices.Clone(collapsible.Items)
+			if len(editedItem.Components) == 0 {
+				edited.Items = slices.Delete(edited.Items, i, i+1)
+			} else {
+				edited.Items[i] = editedItem
+			}
+			return &edited, true, len(edited.Items) == 0, nil
+		}
+	}
+	return collapsible, false, false, nil
+}
+
+func (e *componentEdit) overflowMenu(menu *discordgo.OverflowMenu) (any, bool, bool, error) {
+	for g, group := range menu.Groups {
+		for i, item := range group.Components {
+			if !e.matches(item.CustomID) {
+				continue
+			}
+
+			items := slices.Clone(group.Components)
+			if e.replacement == nil {
+				items = slices.Delete(items, i, i+1)
+			} else {
+				replacement, err := createMenuActionItem(e.replacement)
+				if err != nil {
+					return nil, false, false, err
+				}
+				items[i] = replacement
+			}
+
+			edited := *menu
+			edited.Groups = slices.Clone(menu.Groups)
+			if len(items) == 0 {
+				edited.Groups = slices.Delete(edited.Groups, g, g+1)
+			} else {
+				edited.Groups[g].Components = items
+			}
+			return &edited, true, len(edited.Groups) == 0, nil
+		}
+	}
+	return menu, false, false, nil
+}
+
 func toInteractiveComponent(previous, replacement any) (discordgo.InteractiveComponent, error) {
 	if component, ok := replacement.(discordgo.InteractiveComponent); ok {
 		return component, nil
 	}
 	if _, ok := previous.(*discordgo.SelectMenu); ok {
 		return CreateSelectMenu(replacement)
+	}
+	if _, ok := previous.(*discordgo.OverflowMenu); ok {
+		return CreateOverflowMenu(replacement)
 	}
 	return CreateButton(replacement)
 }
