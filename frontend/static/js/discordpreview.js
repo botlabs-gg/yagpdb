@@ -39,13 +39,80 @@
                 let g = div("mc-v2-gallery");
                 (c.items || []).forEach(function (it) { if (it.media && it.media.url) g.appendChild(img(it.media.url, "mc-v2-gallery-item")); });
                 return g;
+            case 24: return renderCollapsible(c);
             default: return renderInteractive(c);
         }
     }
 
+    // Like Discord, expanding an item is local to the viewer, so the preview toggles it on click. The
+    // preview is rebuilt on every edit, so items the viewer toggled are remembered by label and position.
+    let collapsibleToggled = {};
+
+    function renderCollapsible(c) {
+        let wrap = div("mc-v2-collapsible");
+        (c.items || []).forEach(function (it, i) {
+            let key = i + ":" + (it.label || "");
+            let item = div("mc-v2-collapsible-item");
+            let header = div("mc-v2-collapsible-header");
+            let chevron = document.createElement("i");
+            chevron.className = "fas fa-chevron-right mc-v2-collapsible-chevron";
+            let text = div("mc-v2-collapsible-text");
+            text.appendChild(div("mc-v2-collapsible-label", it.label || ""));
+            if (it.description) text.appendChild(div("mc-v2-collapsible-desc", it.description));
+            header.appendChild(chevron);
+            header.appendChild(text);
+            let body = div("mc-v2-collapsible-body");
+            renderComponents(it.components || [], body);
+            item.appendChild(header);
+            item.appendChild(body);
+            let open = key in collapsibleToggled ? collapsibleToggled[key] : !!it.expanded;
+            if (open) item.classList.add("mc-open");
+            header.addEventListener("click", function () { collapsibleToggled[key] = item.classList.toggle("mc-open"); });
+            wrap.appendChild(item);
+        });
+        return wrap;
+    }
+
+    function renderOverflowMenu(c) {
+        let wrap = div("mc-v2-overflow");
+        let trigger = div("mc-v2-button mc-v2-overflow-trigger");
+        let dots = document.createElement("i");
+        dots.className = "fas fa-ellipsis-h";
+        trigger.appendChild(dots);
+        let st = BUTTON_STYLES[2];
+        trigger.style.backgroundColor = st.bg; trigger.style.color = st.fg; trigger.style.borderColor = st.border;
+
+        let menu = div("mc-v2-overflow-menu");
+        (c.groups || []).forEach(function (g, gi) {
+            if (gi > 0) menu.appendChild(div("mc-v2-overflow-divider"));
+            if (g.label) menu.appendChild(div("mc-v2-overflow-group", g.label));
+            (g.components || []).forEach(function (it) {
+                let row = div("mc-v2-overflow-item" + (it.style === 2 ? " mc-danger" : ""));
+                if (it.emoji && (it.emoji.id || it.emoji.name)) row.appendChild(emojiNode(it.emoji));
+                let text = div("mc-v2-overflow-text");
+                text.appendChild(div("", it.label || "Action"));
+                if (it.description) text.appendChild(div("mc-v2-overflow-desc", it.description));
+                row.appendChild(text);
+                if (it.style === 3) {
+                    let icon = document.createElement("i");
+                    icon.className = "fas fa-external-link-alt mc-v2-link-icon";
+                    row.appendChild(icon);
+                }
+                menu.appendChild(row);
+            });
+        });
+
+        trigger.addEventListener("click", function () { wrap.classList.toggle("mc-open"); });
+        wrap.appendChild(trigger);
+        wrap.appendChild(menu);
+        return wrap;
+    }
+
+    let THUMBNAIL_SIZE_CLASSES = { 1: "mc-v2-thumb-large", 2: "mc-v2-thumb-medium", 3: "mc-v2-thumb-medium", 4: "mc-v2-thumb-small" };
+
     function renderAccessory(acc) {
-        if (acc.type === 11 && acc.media) return img(acc.media.url, "mc-v2-thumb");
-        if (acc.type === 2) return renderInteractive(acc);
+        if (acc.type === 11 && acc.media) return img(acc.media.url, "mc-v2-thumb " + (THUMBNAIL_SIZE_CLASSES[acc.size] || "mc-v2-thumb-large"));
+        if (acc.type === 2 || acc.type === 25) return renderInteractive(acc);
         return div("");
     }
 
@@ -66,6 +133,8 @@
                 return b;
             case 3: case 5: case 6: case 7: case 8:
                 return div("mc-v2-select", c.placeholder || "Select…");
+            case 25:
+                return renderOverflowMenu(c);
             default:
                 return div("mc-v2-unknown", "[component type " + c.type + "]");
         }
