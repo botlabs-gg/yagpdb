@@ -295,6 +295,8 @@ func ExecuteCustomCommandFromComponent(cc *models.CustomCommand, gs *dstate.Guil
 	switch interaction.MessageComponentData().ComponentType {
 	case discordgo.ButtonComponent:
 		tmplCtx.Data["IsButton"] = true
+	case discordgo.MenuActionItemComponent:
+		tmplCtx.Data["IsMenuAction"] = true
 	case discordgo.SelectMenuComponent, discordgo.UserSelectMenuComponent, discordgo.RoleSelectMenuComponent, discordgo.MentionableSelectMenuComponent, discordgo.ChannelSelectMenuComponent:
 		tmplCtx.Data["IsMenu"] = true
 		switch interaction.MessageComponentData().ComponentType {
@@ -420,6 +422,19 @@ func ExecuteCustomCommandFromModal(cc *models.CustomCommand, gs *dstate.GuildSet
 				modalValues.Set(cID, templates.SDict{
 					"type":      cbg.Type(),
 					"value":     cbg.Values,
+					"custom_id": cID,
+				})
+			case *discordgo.ColorPicker:
+				cp, _ := comp.Component.(*discordgo.ColorPicker)
+				cID, _ := strings.CutPrefix(cp.CustomID, templates.TemplateCustomIDPrefix)
+				var value any
+				if cp.Value != nil {
+					value = *cp.Value
+				}
+				cmdValues = append(cmdValues, value)
+				modalValues.Set(cID, templates.SDict{
+					"type":      cp.Type(),
+					"value":     value,
 					"custom_id": cID,
 				})
 			}

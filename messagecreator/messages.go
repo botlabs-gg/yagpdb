@@ -116,6 +116,7 @@ func validURL(s string) bool {
 	return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "attachment://")
 }
 
+// countComponents counts the way discord does: collapsible items don't count, overflow menu items do.
 func countComponents(comps []discordgo.TopLevelComponent) int {
 	n := 0
 	for _, c := range comps {
@@ -123,16 +124,50 @@ func countComponents(comps []discordgo.TopLevelComponent) int {
 		switch v := c.(type) {
 		case *discordgo.ActionsRow:
 			n += len(v.Components)
+			for _, ic := range v.Components {
+				n += overflowItemCount(ic)
+			}
 		case *discordgo.Container:
 			n += countComponents(v.Components)
+		case *discordgo.Collapsible:
+			for _, item := range v.Items {
+				n += countComponents(item.Components)
+			}
 		case *discordgo.Section:
 			n += len(v.Components)
 			if v.Accessory != nil {
-				n++
+				n += 1 + overflowItemCount(v.Accessory)
 			}
 		}
 	}
 	return n
+}
+
+func overflowItemCount(c discordgo.MessageComponent) int {
+	menu, ok := c.(*discordgo.OverflowMenu)
+	if !ok {
+		return 0
+	}
+	n := 0
+	for _, g := range menu.Groups {
+		n += len(g.Components)
+	}
+	return n
+}
+
+func hasV2OnlyComponents(comps []discordgo.TopLevelComponent) bool {
+	for _, c := range comps {
+		row, ok := c.(*discordgo.ActionsRow)
+		if !ok {
+			return true
+		}
+		for _, ic := range row.Components {
+			if _, ok := ic.(*discordgo.OverflowMenu); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func validateMessage(mode string, msg *discordgo.MessageSend) error {
@@ -151,6 +186,9 @@ func validateMessage(mode string, msg *discordgo.MessageSend) error {
 		return errors.New("a Components V2 message can have at most 40 components in total")
 	}
 	if mode == ModeNormal {
+		if hasV2OnlyComponents(msg.Components) {
+			return errors.New("only action rows of buttons and select menus can be used outside a Components V2 message")
+		}
 		rows := 0
 		for _, c := range msg.Components {
 			if _, ok := c.(*discordgo.ActionsRow); ok {
@@ -238,7 +276,7 @@ func validateComponents(comps []discordgo.TopLevelComponent) error {
 			}
 			hasSelect := false
 			for _, ic := range v.Components {
-				if ic.Type() != discordgo.ButtonComponent {
+				if ic.Type() != discordgo.ButtonComponent && ic.Type() != discordgo.OverflowMenuComponent {
 					hasSelect = true
 				}
 			}
@@ -257,6 +295,10 @@ func validateComponents(comps []discordgo.TopLevelComponent) error {
 			if err := validateComponents(v.Components); err != nil {
 				return err
 			}
+		case *discordgo.Collapsible:
+			if err := validateCollapsible(v); err != nil {
+				return err
+			}
 		case *discordgo.Section:
 			hasText := false
 			for _, sc := range v.Components {
@@ -270,8 +312,8 @@ func validateComponents(comps []discordgo.TopLevelComponent) error {
 			if v.Accessory == nil {
 				return errors.New("a section needs an accessory")
 			}
-			if b, ok := v.Accessory.(*discordgo.Button); ok {
-				if err := validateButton(b); err != nil {
+			if ic, ok := v.Accessory.(discordgo.InteractiveComponent); ok {
+				if err := validateInteractive(ic); err != nil {
 					return err
 				}
 			}
@@ -281,6 +323,9 @@ func validateComponents(comps []discordgo.TopLevelComponent) error {
 				}
 				if !validURL(th.Media.URL) {
 					return errors.New("section thumbnail URL is not valid")
+				}
+				if th.Size < discordgo.ThumbnailSizeLargeResponsive || th.Size > discordgo.ThumbnailSizeSmall {
+					return errors.New("invalid section thumbnail size")
 				}
 			}
 		case *discordgo.TextDisplay:
@@ -313,6 +358,75 @@ func validateInteractive(ic discordgo.InteractiveComponent) error {
 		return validateButton(v)
 	case *discordgo.SelectMenu:
 		return validateSelect(v)
+	case *discordgo.OverflowMenu:
+		return validateOverflowMenu(v)
+	}
+	return nil
+}
+
+func validateCollapsible(c *discordgo.Collapsible) error {
+	if len(c.Items) < 1 || len(c.Items) > 10 {
+		return errors.New("a collapsible needs between 1 and 10 items")
+	}
+	for i, item := range c.Items {
+		if l := rcLen(item.Label); l < 1 || l > 100 {
+			return fmt.Errorf("collapsible item %d: label must be between 1 and 100 characters", i+1)
+		}
+		if rcLen(item.Description) > 100 {
+			return fmt.Errorf("collapsible item %d: description exceeds 100 characters", i+1)
+		}
+		if len(item.Components) == 0 {
+			return fmt.Errorf("collapsible item %d needs at least one component", i+1)
+		}
+		for _, comp := range item.Components {
+			switch comp.(type) {
+			case *discordgo.ActionsRow, *discordgo.Section, *discordgo.TextDisplay,
+				*discordgo.MediaGallery, *discordgo.ComponentFile, *discordgo.Separator:
+			default:
+				return fmt.Errorf("collapsible item %d: only action rows, sections, text, galleries, files and separators are allowed", i+1)
+			}
+		}
+		if err := validateComponents(item.Components); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateOverflowMenu(m *discordgo.OverflowMenu) error {
+	if len(m.Groups) < 1 || overflowItemCount(m) < 1 {
+		return errors.New("an overflow menu needs at least one item")
+	}
+	if overflowItemCount(m) > 8 {
+		return errors.New("an overflow menu can have at most 8 items across all groups")
+	}
+	for _, g := range m.Groups {
+		if len(g.Components) == 0 {
+			return errors.New("an overflow menu group cannot be empty")
+		}
+		if rcLen(g.Label) > 80 {
+			return errors.New("an overflow menu group label exceeds 80 characters")
+		}
+		for _, it := range g.Components {
+			if l := rcLen(it.Label); l < 1 || l > 80 {
+				return errors.New("an overflow menu item label must be between 1 and 80 characters")
+			}
+			if rcLen(it.Description) > 100 {
+				return errors.New("an overflow menu item description exceeds 100 characters")
+			}
+			switch it.Style {
+			case discordgo.MenuActionItemStyleLink:
+				if !validURL(it.URL) {
+					return errors.New("a link overflow menu item needs a URL starting with http:// or https://")
+				}
+			case 0, discordgo.MenuActionItemStyleDefault, discordgo.MenuActionItemStyleDanger:
+				if it.URL != "" {
+					return errors.New("only link overflow menu items can have a URL")
+				}
+			default:
+				return errors.New("invalid overflow menu item style")
+			}
+		}
 	}
 	return nil
 }
@@ -386,6 +500,12 @@ func prefixComponents(comps []discordgo.TopLevelComponent, counter *int) error {
 			if err := prefixComponents(v.Components, counter); err != nil {
 				return err
 			}
+		case *discordgo.Collapsible:
+			for _, item := range v.Items {
+				if err := prefixComponents(item.Components, counter); err != nil {
+					return err
+				}
+			}
 		case *discordgo.Section:
 			if acc, ok := v.Accessory.(discordgo.InteractiveComponent); ok {
 				if err := prefixInteractive(acc, counter); err != nil {
@@ -419,6 +539,19 @@ func prefixInteractive(c discordgo.InteractiveComponent, counter *int) error {
 		return setPrefixedID(&v.CustomID, counter)
 	case *discordgo.Checkbox:
 		return setPrefixedID(&v.CustomID, counter)
+	case *discordgo.OverflowMenu:
+		for g := range v.Groups {
+			items := v.Groups[g].Components
+			for i := range items {
+				if items[i].Style == discordgo.MenuActionItemStyleLink {
+					items[i].CustomID = ""
+					continue
+				}
+				if err := setPrefixedID(&items[i].CustomID, counter); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

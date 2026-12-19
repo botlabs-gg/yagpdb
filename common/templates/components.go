@@ -122,6 +122,10 @@ func CreateComponent(expectedType discordgo.ComponentType, values ...any) (disco
 		comp := discordgo.RadioGroup{}
 		err = json.Unmarshal(encoded, &comp)
 		component = comp
+	case discordgo.MenuActionItemComponent:
+		comp := discordgo.MenuActionItem{}
+		err = json.Unmarshal(encoded, &comp)
+		component = comp
 	}
 
 	if err != nil {
@@ -359,6 +363,12 @@ func createThumbnail(values ...any) (discordgo.Thumbnail, error) {
 		switch strings.ToLower(k) {
 		case "media":
 			convertedThumbnail[k] = createUnfurledMedia(v)
+		case "size":
+			size, err := parseThumbnailSize(v)
+			if err != nil {
+				return thumb, err
+			}
+			convertedThumbnail[k] = size
 		default:
 			convertedThumbnail[k] = v
 		}
@@ -369,6 +379,30 @@ func createThumbnail(values ...any) (discordgo.Thumbnail, error) {
 		thumb = s.(discordgo.Thumbnail)
 	}
 	return thumb, err
+}
+
+func parseThumbnailSize(v any) (discordgo.ThumbnailSize, error) {
+	if str, ok := v.(string); ok {
+		switch strings.ToLower(strings.ReplaceAll(strings.TrimSpace(str), " ", "_")) {
+		case "large_responsive", "0":
+			return discordgo.ThumbnailSizeLargeResponsive, nil
+		case "large", "1":
+			return discordgo.ThumbnailSizeLarge, nil
+		case "medium_responsive", "2":
+			return discordgo.ThumbnailSizeMediumResponsive, nil
+		case "medium", "3":
+			return discordgo.ThumbnailSizeMedium, nil
+		case "small", "4":
+			return discordgo.ThumbnailSizeSmall, nil
+		}
+		return 0, errors.New("invalid thumbnail size")
+	}
+
+	size := tmplToInt(v)
+	if size < int(discordgo.ThumbnailSizeLargeResponsive) || size > int(discordgo.ThumbnailSizeSmall) {
+		return 0, errors.New("invalid thumbnail size, must be between 0 and 4")
+	}
+	return discordgo.ThumbnailSize(size), nil
 }
 
 func CreateSection(values ...any) (*discordgo.Section, error) {
@@ -424,6 +458,12 @@ func CreateSection(values ...any) (*discordgo.Section, error) {
 				return nil, err
 			}
 			convertedSection["accessory"] = button
+		case "overflow_menu":
+			menu, err := CreateOverflowMenu(v)
+			if err != nil {
+				return nil, err
+			}
+			convertedSection["accessory"] = menu
 		default:
 			convertedSection[k] = v
 		}
@@ -786,6 +826,355 @@ func CreateCheckbox(values ...any) (*discordgo.Checkbox, error) {
 	return &checkbox, err
 }
 
+func listValues(value any) []any {
+	val, _ := indirect(reflect.ValueOf(value))
+	if val.Kind() != reflect.Slice {
+		return []any{value}
+	}
+	values := make([]any, val.Len())
+	for i := range values {
+		values[i] = val.Index(i).Interface()
+	}
+	return values
+}
+
+func CreateOverflowMenu(values ...any) (*discordgo.OverflowMenu, error) {
+	var messageSdict map[string]any
+	switch t := values[0].(type) {
+	case SDict:
+		messageSdict = t
+	case *SDict:
+		messageSdict = *t
+	case map[string]any:
+		messageSdict = t
+	case *discordgo.OverflowMenu:
+		return t, nil
+	case discordgo.OverflowMenu:
+		return &t, nil
+	default:
+		dict, err := StringKeyDictionary(values...)
+		if err != nil {
+			return nil, err
+		}
+		messageSdict = dict
+	}
+
+	menu := &discordgo.OverflowMenu{}
+	for k, v := range messageSdict {
+		switch strings.ToLower(k) {
+		case "groups":
+			if len(menu.Groups) > 0 {
+				return nil, errors.New("overflow menu takes either groups or items, not both")
+			}
+			for _, g := range listValues(v) {
+				group, err := createOverflowMenuGroup(g)
+				if err != nil {
+					return nil, err
+				}
+				menu.Groups = append(menu.Groups, group)
+			}
+		case "items":
+			if len(menu.Groups) > 0 {
+				return nil, errors.New("overflow menu takes either groups or items, not both")
+			}
+			group, err := createOverflowMenuGroup(map[string]any{"items": v})
+			if err != nil {
+				return nil, err
+			}
+			menu.Groups = []discordgo.OverflowMenuGroup{group}
+		default:
+			return nil, errors.New(`invalid key "` + k + `" passed to overflow menu builder`)
+		}
+	}
+
+	const maxItems = 8 // discord limitation
+	if len(menu.Groups) < 1 || len(menu.Groups) > maxItems {
+		return nil, errors.New("invalid number of groups in overflow menu, must have between 1 and 8")
+	}
+	total := 0
+	for _, g := range menu.Groups {
+		total += len(g.Components)
+	}
+	if total > maxItems {
+		return nil, errors.New("too many items in overflow menu, max 8 across all groups")
+	}
+
+	return menu, nil
+}
+
+func createOverflowMenuGroup(value any) (group discordgo.OverflowMenuGroup, err error) {
+	if g, ok := value.(discordgo.OverflowMenuGroup); ok {
+		return g, nil
+	}
+
+	m, ok := asStringMap(value)
+	if !ok {
+		return group, errors.New("overflow menu group must be an sdict")
+	}
+
+	for k, v := range m {
+		switch strings.ToLower(k) {
+		case "label":
+			group.Label = ToString(v)
+			if len([]rune(group.Label)) > 80 {
+				return group, errors.New("overflow menu group label too long, max 80 characters")
+			}
+		case "items":
+			for _, i := range listValues(v) {
+				item, err := createMenuActionItem(i)
+				if err != nil {
+					return group, err
+				}
+				group.Components = append(group.Components, item)
+			}
+		default:
+			return group, errors.New(`invalid key "` + k + `" passed to overflow menu group`)
+		}
+	}
+
+	if len(group.Components) < 1 {
+		return group, errors.New("overflow menu group must have at least 1 item")
+	}
+	return group, nil
+}
+
+func createMenuActionItem(value any) (item discordgo.MenuActionItem, err error) {
+	switch t := value.(type) {
+	case discordgo.MenuActionItem:
+		return t, nil
+	case *discordgo.MenuActionItem:
+		return *t, nil
+	}
+
+	m, ok := asStringMap(value)
+	if !ok {
+		return item, errors.New("overflow menu item must be an sdict")
+	}
+
+	converted := make(map[string]any)
+	for k, v := range m {
+		switch strings.ToLower(k) {
+		case "style":
+			style, err := parseMenuActionItemStyle(v)
+			if err != nil {
+				return item, err
+			}
+			converted["style"] = style
+		case "link":
+			converted["url"] = v
+		default:
+			converted[k] = v
+		}
+	}
+
+	c, err := CreateComponent(discordgo.MenuActionItemComponent, converted)
+	if err != nil {
+		return item, err
+	}
+	item = c.(discordgo.MenuActionItem)
+
+	if l := len([]rune(item.Label)); l < 1 || l > 80 {
+		return item, errors.New("overflow menu item label must be between 1 and 80 characters")
+	}
+	if len([]rune(item.Description)) > 100 {
+		return item, errors.New("overflow menu item description too long, max 100 characters")
+	}
+	if item.Style == discordgo.MenuActionItemStyleLink {
+		if item.URL == "" {
+			return item, errors.New("a url field is required for a link overflow menu item")
+		}
+		item.CustomID = ""
+	} else if item.URL != "" {
+		return item, errors.New("only link overflow menu items can have a url")
+	}
+	return item, nil
+}
+
+func parseMenuActionItemStyle(v any) (discordgo.MenuActionItemStyle, error) {
+	switch strings.ToLower(ToString(v)) {
+	case "default", "primary", "secondary", "1":
+		return discordgo.MenuActionItemStyleDefault, nil
+	case "danger", "destructive", "red", "2":
+		return discordgo.MenuActionItemStyleDanger, nil
+	case "link", "url", "3":
+		return discordgo.MenuActionItemStyleLink, nil
+	}
+	return 0, errors.New("invalid overflow menu item style")
+}
+
+func CreateColorPicker(values ...any) (*discordgo.ColorPicker, error) {
+	var messageSdict map[string]any
+	switch t := values[0].(type) {
+	case SDict:
+		messageSdict = t
+	case *SDict:
+		messageSdict = *t
+	case map[string]any:
+		messageSdict = t
+	case *discordgo.ColorPicker:
+		return t, nil
+	case discordgo.ColorPicker:
+		return &t, nil
+	default:
+		dict, err := StringKeyDictionary(values...)
+		if err != nil {
+			return nil, err
+		}
+		messageSdict = dict
+	}
+
+	picker := &discordgo.ColorPicker{}
+	for k, v := range messageSdict {
+		switch strings.ToLower(k) {
+		case "custom_id":
+			id := ToString(v)
+			if id == "" {
+				return nil, errors.New("color picker requires a custom_id")
+			}
+			c, err := validateCustomID(TemplateCustomIDPrefix+id, nil)
+			if err != nil {
+				return nil, err
+			}
+			picker.CustomID = c
+		case "required":
+			required := v != nil && v != false
+			picker.Required = &required
+		case "default":
+			color, err := parseColor(v)
+			if err != nil {
+				return nil, err
+			}
+			picker.Default = &color
+		default:
+			return nil, errors.New(`invalid key "` + k + `" passed to color picker builder`)
+		}
+	}
+
+	if picker.CustomID == "" {
+		return nil, errors.New("color picker requires a custom_id")
+	}
+	return picker, nil
+}
+
+// parseColor accepts an int or a hex string such as "#5865F2" or "0x5865F2".
+func parseColor(v any) (int, error) {
+	color := 0
+	if str, ok := v.(string); ok {
+		str = strings.TrimSpace(str)
+		hex, isHex := strings.CutPrefix(str, "#")
+		if !isHex {
+			hex, isHex = strings.CutPrefix(strings.ToLower(str), "0x")
+		}
+		if isHex {
+			parsed, err := strconv.ParseInt(hex, 16, 64)
+			if err != nil {
+				return 0, errors.New("invalid hex color")
+			}
+			color = int(parsed)
+		} else {
+			color = tmplToInt(str)
+		}
+	} else {
+		color = tmplToInt(v)
+	}
+
+	if color < 0 || color > 0xFFFFFF {
+		return 0, errors.New("invalid color, must be between 0 and 0xFFFFFF")
+	}
+	return color, nil
+}
+
+func CreateCollapsible(msgFiles *[]*discordgo.File, values ...any) (*discordgo.Collapsible, error) {
+	var messageSdict map[string]any
+	switch t := values[0].(type) {
+	case SDict:
+		messageSdict = t
+	case *SDict:
+		messageSdict = *t
+	case map[string]any:
+		messageSdict = t
+	case *discordgo.Collapsible:
+		return t, nil
+	case discordgo.Collapsible:
+		return &t, nil
+	default:
+		dict, err := StringKeyDictionary(values...)
+		if err != nil {
+			return nil, err
+		}
+		messageSdict = dict
+	}
+
+	collapsible := &discordgo.Collapsible{}
+	for k, v := range messageSdict {
+		switch strings.ToLower(k) {
+		case "items":
+			for _, i := range listValues(v) {
+				item, err := createCollapsibleItem(msgFiles, i)
+				if err != nil {
+					return nil, err
+				}
+				collapsible.Items = append(collapsible.Items, item)
+			}
+		default:
+			return nil, errors.New(`invalid key "` + k + `" passed to collapsible builder`)
+		}
+	}
+
+	if len(collapsible.Items) < 1 || len(collapsible.Items) > 10 {
+		return nil, errors.New("invalid number of collapsible items, must have between 1 and 10")
+	}
+	return collapsible, nil
+}
+
+func createCollapsibleItem(msgFiles *[]*discordgo.File, value any) (item discordgo.CollapsibleItem, err error) {
+	if i, ok := value.(discordgo.CollapsibleItem); ok {
+		return i, nil
+	}
+
+	m, ok := asStringMap(value)
+	if !ok {
+		return item, errors.New("collapsible item must be an sdict")
+	}
+
+	for k, v := range m {
+		switch strings.ToLower(k) {
+		case "label":
+			item.Label = ToString(v)
+		case "description":
+			item.Description = ToString(v)
+		case "expanded":
+			item.Expanded = v != nil && v != false
+		case "components":
+			item.Components, err = CreateComponentArray(msgFiles, v)
+			if err != nil {
+				return item, err
+			}
+		default:
+			return item, errors.New(`invalid key "` + k + `" passed to collapsible item`)
+		}
+	}
+
+	if l := len([]rune(item.Label)); l < 1 || l > 100 {
+		return item, errors.New("collapsible item label must be between 1 and 100 characters")
+	}
+	if len([]rune(item.Description)) > 100 {
+		return item, errors.New("collapsible item description too long, max 100 characters")
+	}
+	if len(item.Components) < 1 {
+		return item, errors.New("collapsible item must have at least 1 component")
+	}
+	for _, c := range item.Components {
+		switch c.Type() {
+		case discordgo.ActionsRowComponent, discordgo.SectionComponent, discordgo.TextDisplayComponent,
+			discordgo.MediaGalleryComponent, discordgo.FileComponent, discordgo.SeparatorComponent:
+		default:
+			return item, errors.New("collapsible items can only hold action rows, sections, text, galleries, files and separators")
+		}
+	}
+	return item, nil
+}
+
 func CreateComponentArray(msgFiles *[]*discordgo.File, values ...any) ([]discordgo.TopLevelComponent, error) {
 	if len(values) < 1 {
 		return nil, nil
@@ -825,6 +1214,8 @@ func CreateComponentArray(msgFiles *[]*discordgo.File, values ...any) ([]discord
 				case *discordgo.SelectMenu:
 					component = comp
 				case *discordgo.Button:
+					component = comp
+				case *discordgo.OverflowMenu:
 					component = comp
 				default:
 					return nil, errors.New("invalid component passed to send message builder")
@@ -1001,6 +1392,17 @@ func CreateComponentArray(msgFiles *[]*discordgo.File, values ...any) ([]discord
 				}
 				components = append(components, file)
 			}
+		case "collapsible":
+			if val == nil {
+				continue
+			}
+			for _, v := range listValues(val) {
+				collapsible, err := CreateCollapsible(msgFiles, v)
+				if err != nil {
+					return nil, err
+				}
+				components = append(components, collapsible)
+			}
 		default:
 			return nil, errors.New(`invalid key "` + key + `" passed to component array builder.`)
 		}
@@ -1074,6 +1476,8 @@ func distributeComponentsIntoActionsRows(components reflect.Value) (returnCompon
 					component = val
 				case *discordgo.SelectMenu:
 					component = val
+				case *discordgo.OverflowMenu:
+					component = val
 				default:
 					return nil, errors.New("invalid component passed to send message builder")
 				}
@@ -1098,6 +1502,8 @@ func distributeComponentsIntoActionsRows(components reflect.Value) (returnCompon
 				component = val
 			case *discordgo.SelectMenu:
 				isMenu = true
+				component = val
+			case *discordgo.OverflowMenu:
 				component = val
 			default:
 				return nil, errors.New("invalid component passed to send message builder")
@@ -1168,6 +1574,14 @@ func validateTopLevelComponentsCustomIDs(rows []discordgo.TopLevelComponent, use
 				return err
 			}
 			continue
+		case *discordgo.Collapsible:
+			for i := range r.Items {
+				err := validateTopLevelComponentsCustomIDs(r.Items[i].Components, used)
+				if err != nil {
+					return err
+				}
+			}
+			continue
 		default:
 			continue
 		}
@@ -1184,10 +1598,31 @@ func validateTopLevelComponentsCustomIDs(rows []discordgo.TopLevelComponent, use
 			case *discordgo.SelectMenu:
 				c.CustomID, err = validateCustomID(c.CustomID, used)
 				used[c.CustomID] = true
+			case *discordgo.OverflowMenu:
+				err = validateOverflowMenuCustomIDs(c, used)
 			}
 			if err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateOverflowMenuCustomIDs(menu *discordgo.OverflowMenu, used map[string]bool) error {
+	for g := range menu.Groups {
+		items := menu.Groups[g].Components
+		for i := range items {
+			if items[i].Style == discordgo.MenuActionItemStyleLink {
+				items[i].CustomID = ""
+				continue
+			}
+			var err error
+			items[i].CustomID, err = validateCustomID(items[i].CustomID, used)
+			if err != nil {
+				return err
+			}
+			used[items[i].CustomID] = true
 		}
 	}
 	return nil
