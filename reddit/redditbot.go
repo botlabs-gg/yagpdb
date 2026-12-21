@@ -2,6 +2,7 @@ package reddit
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -322,7 +323,7 @@ OUTER:
 		}
 
 		// NSFW posts only go to age restricted channels, whatever the feed is set to
-		if post.Over18 && !channelIsNSFW(c.GuildID, c.ChannelID) {
+		if post.Over18 && !channelIsNSFW(c) {
 			continue
 		}
 
@@ -413,14 +414,29 @@ var nsfwChannelCache = common.CacheSet.RegisterSlot("reddit_nsfw_channel", func(
 
 // channelIsNSFW looks the channel up through the api, as the feed doesn't run with the bot's state. A
 // failed lookup counts as not age restricted, so an NSFW post is skipped rather than posted somewhere it
-// shouldn't be.
-var channelIsNSFW = func(guildID, channelID int64) bool {
-	nsfw, err := nsfwChannelCache.Get(channelID)
-	if err != nil {
-		logger.WithError(err).WithField("guild_id", guildID).WithField("channel_id", channelID).Warn("failed checking if reddit feed channel is age restricted")
+// shouldn't be. A feed whose channel is gone or out of reach is disabled, as sending to it would be.
+var channelIsNSFW = func(feed *models.RedditFeed) bool {
+	nsfw, err := nsfwChannelCache.Get(feed.ChannelID)
+	if err == nil {
+		return nsfw.(bool)
+	}
+
+	if channelUnreachable(err) {
+		logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("feed_id", feed.ID).Warn("disabling reddit feed, channel is gone or out of reach")
+		disableFeed(feed)
 		return false
 	}
-	return nsfw.(bool)
+
+	logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("channel_id", feed.ChannelID).Warn("failed checking if reddit feed channel is age restricted")
+	return false
+}
+
+func channelUnreachable(err error) bool {
+	var restErr *discordgo.RESTError
+	if !errors.As(err, &restErr) || restErr.Message == nil {
+		return false
+	}
+	return restErr.Message.Code == discordgo.ErrCodeUnknownChannel || restErr.Message.Code == discordgo.ErrCodeMissingAccess
 }
 
 type RedditIdSlice []string

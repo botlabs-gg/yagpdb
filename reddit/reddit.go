@@ -4,6 +4,7 @@ package reddit
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,15 +47,34 @@ func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
 		return
 	}
 
-	feedID, err := strconv.ParseInt(elem.SourceItemID, 10, 64)
-	if err != nil {
-		logger.WithError(err).WithField("source_id", elem.SourceItemID).Error("failed parsing sourceID!??!")
+	feedID, parseErr := strconv.ParseInt(elem.SourceItemID, 10, 64)
+	if parseErr != nil {
+		logger.WithError(parseErr).WithField("source_id", elem.SourceItemID).Error("failed parsing sourceID!??!")
 		return
 	}
 
-	_, err = models.RedditFeeds(models.RedditFeedWhere.ID.EQ(feedID)).UpdateAllG(context.Background(), models.M{"disabled": true})
+	feed, findErr := models.FindRedditFeedG(context.Background(), feedID)
+	if findErr != nil {
+		if findErr != sql.ErrNoRows {
+			logger.WithError(findErr).WithField("feed_id", feedID).Error("failed finding reddit feed to disable")
+		}
+		return
+	}
+
+	disableFeed(feed)
+}
+
+// disableFeed also makes the feed reload its settings, as it would otherwise keep posting from its cached copy.
+func disableFeed(feed *models.RedditFeed) {
+	_, err := models.RedditFeeds(models.RedditFeedWhere.ID.EQ(feed.ID)).UpdateAllG(context.Background(), models.M{"disabled": true})
 	if err != nil {
-		logger.WithError(err).WithField("feed_id", feedID).Error("failed removing reddit feed")
+		logger.WithError(err).WithField("feed_id", feed.ID).Error("failed disabling reddit feed")
+		return
+	}
+
+	err = pubsub.Publish("reddit_clear_subreddit_cache", -1, PubSubSubredditEventData{Subreddit: feed.Subreddit, Slow: feed.Slow})
+	if err != nil {
+		logger.WithError(err).WithField("feed_id", feed.ID).Error("failed clearing reddit feed cache")
 	}
 }
 

@@ -1,6 +1,7 @@
 package reddit
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -154,7 +155,7 @@ func TestFilteredPostsDontUseTheHourlyLimit(t *testing.T) {
 func TestNSFWPostsNeedAnAgeRestrictedChannel(t *testing.T) {
 	original := channelIsNSFW
 	t.Cleanup(func() { channelIsNSFW = original })
-	channelIsNSFW = func(guildID, channelID int64) bool { return channelID == 2 }
+	channelIsNSFW = func(feed *models.RedditFeed) bool { return feed.ChannelID == 2 }
 	setFastHourlyLimit(t, 10)
 
 	handler := &PostHandlerImpl{ratelimiter: NewRatelimiter()}
@@ -278,5 +279,27 @@ func TestSpoilerTitlesAndLinksStayHidden(t *testing.T) {
 	}
 	if msg := createPlainMessage(link, false, false); !strings.HasSuffix(msg, "\nhttps://example.com/finale") {
 		t.Errorf("expected the link shown when spoiler tags are off, got %q", msg)
+	}
+}
+
+func TestChannelUnreachable(t *testing.T) {
+	restErr := func(code int) error {
+		return &discordgo.RESTError{Message: &discordgo.APIErrorMessage{Code: code}}
+	}
+
+	cases := []struct {
+		err  error
+		want bool
+	}{
+		{restErr(discordgo.ErrCodeUnknownChannel), true},
+		{restErr(discordgo.ErrCodeMissingAccess), true},
+		{restErr(discordgo.ErrCodeMissingPermissions), false},
+		{&discordgo.RESTError{}, false},
+		{errors.New("timeout"), false},
+	}
+	for _, c := range cases {
+		if got := channelUnreachable(c.err); got != c.want {
+			t.Errorf("%v: got %v, want %v", c.err, got, c.want)
+		}
 	}
 }
