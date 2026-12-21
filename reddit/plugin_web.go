@@ -9,15 +9,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
+	"github.com/botlabs-gg/yagpdb/v2/lib/dstate"
+	"github.com/botlabs-gg/yagpdb/v2/premium"
 	"github.com/botlabs-gg/yagpdb/v2/reddit/models"
 	"github.com/botlabs-gg/yagpdb/v2/web"
 	"github.com/volatiletech/sqlboiler/v4/boil"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
+	"github.com/volatiletech/sqlboiler/v4/types"
 	"goji.io"
 	"goji.io/pat"
 )
@@ -36,20 +40,107 @@ type CreateForm struct {
 	Slow            bool   `schema:"slow"`
 	Channel         int64  `schema:"channel" valid:"channel,true"`
 	ID              int64  `schema:"id"`
-	UseEmbeds       bool   `schema:"use_embeds"`
+	PlainText       bool   `schema:"plain_text"`
 	NSFWMode        int    `schema:"nsfw_filter"`
 	SpoilersEnabled bool   `schema:"spoilers_enabled"`
 	MinUpvotes      int    `schema:"min_upvotes" valid:"0,"`
+	FeedFilters
 }
 
 type UpdateForm struct {
 	Channel         int64 `schema:"channel" valid:"channel,true"`
 	ID              int64 `schema:"id"`
-	UseEmbeds       bool  `schema:"use_embeds"`
+	PlainText       bool  `schema:"plain_text"`
 	NSFWMode        int   `schema:"nsfw_filter"`
 	SpoilersEnabled bool  `schema:"spoilers_enabled"`
 	MinUpvotes      int   `schema:"min_upvotes" valid:"0,"`
 	FeedEnabled     bool  `schema:"feed_enabled"`
+	FeedFilters
+}
+
+// FeedFilters are the premium only filters, each tag in the dashboard sent as its own value.
+type FeedFilters struct {
+	Flairs           []string `schema:"filter_flairs"`
+	ExcludedFlairs   []string `schema:"filter_excluded_flairs"`
+	Keywords         []string `schema:"filter_keywords"`
+	ExcludedKeywords []string `schema:"filter_excluded_keywords"`
+}
+
+const (
+	MaxFlairsPerFeed    = 10
+	MaxPhrasesPerList   = 20
+	maxFilterTermLength = 64
+)
+
+// apply sets the filters on the feed, for premium servers only.
+func (f FeedFilters) apply(ctx context.Context, feed *models.RedditFeed) error {
+	if !premium.ContextPremium(ctx) {
+		return nil
+	}
+
+	flairs, err := parseFilterTerms("Flairs", f.Flairs)
+	if err != nil {
+		return err
+	}
+	excludedFlairs, err := parseFilterTerms("Flairs", f.ExcludedFlairs)
+	if err != nil {
+		return err
+	}
+	if len(flairs)+len(excludedFlairs) > MaxFlairsPerFeed {
+		return fmt.Errorf("At most %d flairs per feed, counting the ones to include and the ones to skip", MaxFlairsPerFeed)
+	}
+
+	keywords, err := parseFilterTerms("Words and phrases", f.Keywords)
+	if err != nil {
+		return err
+	}
+	excludedKeywords, err := parseFilterTerms("Words and phrases", f.ExcludedKeywords)
+	if err != nil {
+		return err
+	}
+	if len(keywords) > MaxPhrasesPerList || len(excludedKeywords) > MaxPhrasesPerList {
+		return fmt.Errorf("At most %d words and phrases to include, and %d to skip, per feed", MaxPhrasesPerList, MaxPhrasesPerList)
+	}
+
+	feed.FilterFlairs = flairs
+	feed.FilterExcludedFlairs = excludedFlairs
+	feed.FilterKeywords = keywords
+	feed.FilterExcludedKeywords = excludedKeywords
+	return nil
+}
+
+// parseFilterTerms tidies the tags, also splitting any typed with commas in one go.
+func parseFilterTerms(name string, values []string) (types.StringArray, error) {
+	terms := types.StringArray{}
+	seen := make(map[string]bool)
+	for _, value := range values {
+		for _, term := range strings.Split(value, ",") {
+			term = strings.Join(strings.Fields(term), " ")
+			if term == "" || seen[strings.ToLower(term)] {
+				continue
+			}
+			if utf8.RuneCountInString(term) > maxFilterTermLength {
+				return nil, fmt.Errorf("%s can be at most %d characters each", name, maxFilterTermLength)
+			}
+
+			seen[strings.ToLower(term)] = true
+			terms = append(terms, term)
+		}
+	}
+
+	return terms, nil
+}
+
+// nsfwChannelWarning warns about a feed that only posts NSFW posts into a channel that can't receive them.
+func nsfwChannelWarning(guild *dstate.GuildSet, channelID int64, nsfwMode int) *web.Alert {
+	if nsfwMode != FilterNSFWRequire {
+		return nil
+	}
+	if channel := guild.GetChannel(channelID); channel == nil || channel.NSFW {
+		return nil
+	}
+
+	return web.WarningAlert("NSFW posts are only posted in age-restricted channels, so this feed won't post anything until its channel is age-restricted.")
 }
 
 var (
@@ -91,6 +182,8 @@ func baseData(inner http.Handler) http.Handler {
 		ctx := r.Context()
 		activeGuild, templateData := web.GetBaseCPContextData(ctx)
 		templateData["VisibleURL"] = "/manage/" + discordgo.StrID(activeGuild.ID) + "/reddit/"
+		templateData["MaxFlairsPerFeed"] = MaxFlairsPerFeed
+		templateData["MaxPhrasesPerList"] = MaxPhrasesPerList
 
 		feeds, err := models.RedditFeeds(models.RedditFeedWhere.GuildID.EQ(activeGuild.ID)).AllG(ctx)
 		if web.CheckErr(templateData, err, "Failed retrieving config, message support in the yagpdb server", web.CtxLogger(ctx).Error) {
@@ -146,18 +239,26 @@ func HandleNew(w http.ResponseWriter, r *http.Request) any {
 	subreddit = strings.TrimPrefix(subreddit, "r/")
 
 	watchItem := &models.RedditFeed{
-		GuildID:         activeGuild.ID,
-		ChannelID:       newElem.Channel,
-		Subreddit:       subreddit,
-		UseEmbeds:       newElem.UseEmbeds,
-		FilterNSFW:      newElem.NSFWMode,
-		SpoilersEnabled: newElem.SpoilersEnabled,
-		Disabled:        false,
+		GuildID:                activeGuild.ID,
+		ChannelID:              newElem.Channel,
+		Subreddit:              subreddit,
+		UseEmbeds:              !newElem.PlainText,
+		FilterNSFW:             newElem.NSFWMode,
+		SpoilersEnabled:        newElem.SpoilersEnabled,
+		Disabled:               false,
+		FilterFlairs:           types.StringArray{},
+		FilterKeywords:         types.StringArray{},
+		FilterExcludedKeywords: types.StringArray{},
+		FilterExcludedFlairs:   types.StringArray{},
 	}
 
 	if newElem.Slow {
 		watchItem.Slow = true
 		watchItem.MinUpvotes = newElem.MinUpvotes
+	}
+
+	if err := newElem.FeedFilters.apply(ctx, watchItem); err != nil {
+		return templateData.AddAlerts(web.ErrorAlert(err.Error()))
 	}
 
 	err := watchItem.InsertG(ctx, boil.Infer())
@@ -174,6 +275,9 @@ func HandleNew(w http.ResponseWriter, r *http.Request) any {
 	templateData["FreeLimit"] = GuildMaxFeedsNormal
 	templateData["PremiumLimit"] = GuildMaxFeedsPremium
 	templateData.AddAlerts(web.SucessAlert("Sucessfully added subreddit feed for /r/" + watchItem.Subreddit))
+	if warning := nsfwChannelWarning(activeGuild, watchItem.ChannelID, watchItem.FilterNSFW); warning != nil {
+		templateData.AddAlerts(warning)
+	}
 
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyAddedFeed, &cplogs.Param{Type: cplogs.ParamTypeString, Value: watchItem.Subreddit}))
 	go pubsub.Publish("reddit_clear_subreddit_cache", -1, PubSubSubredditEventData{
@@ -186,7 +290,7 @@ func HandleNew(w http.ResponseWriter, r *http.Request) any {
 
 func HandleModify(w http.ResponseWriter, r *http.Request) any {
 	ctx := r.Context()
-	_, templateData := web.GetBaseCPContextData(ctx)
+	activeGuild, templateData := web.GetBaseCPContextData(ctx)
 
 	currentConfig := ctx.Value(CurrentConfig).(models.RedditFeedSlice)
 	templateData["RedditConfig"] = currentConfig
@@ -204,8 +308,12 @@ func HandleModify(w http.ResponseWriter, r *http.Request) any {
 		return templateData.AddAlerts(web.ErrorAlert("Unknown id"))
 	}
 
+	if err := updated.FeedFilters.apply(ctx, item); err != nil {
+		return templateData.AddAlerts(web.ErrorAlert(err.Error()))
+	}
+
 	item.ChannelID = updated.Channel
-	item.UseEmbeds = updated.UseEmbeds
+	item.UseEmbeds = !updated.PlainText
 	item.FilterNSFW = updated.NSFWMode
 	item.SpoilersEnabled = updated.SpoilersEnabled
 	item.Disabled = !updated.FeedEnabled
@@ -213,12 +321,16 @@ func HandleModify(w http.ResponseWriter, r *http.Request) any {
 		item.MinUpvotes = updated.MinUpvotes
 	}
 
-	_, err := item.UpdateG(ctx, boil.Whitelist("channel_id", "use_embeds", "filter_nsfw", "min_upvotes", "disabled", "spoilers_enabled"))
+	_, err := item.UpdateG(ctx, boil.Whitelist("channel_id", "use_embeds", "filter_nsfw", "min_upvotes", "disabled", "spoilers_enabled",
+		"filter_flairs", "filter_excluded_flairs", "filter_keywords", "filter_excluded_keywords"))
 	if web.CheckErr(templateData, err, "Failed saving item :'(", web.CtxLogger(ctx).Error) {
 		return templateData
 	}
 
 	templateData.AddAlerts(web.SucessAlert("Sucessfully updated reddit feed! :D"))
+	if warning := nsfwChannelWarning(activeGuild, item.ChannelID, item.FilterNSFW); warning != nil {
+		templateData.AddAlerts(warning)
+	}
 
 	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyUpdatedFeed, &cplogs.Param{Type: cplogs.ParamTypeString, Value: item.Subreddit}))
 	go pubsub.Publish("reddit_clear_subreddit_cache", -1, PubSubSubredditEventData{

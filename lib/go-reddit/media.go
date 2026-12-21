@@ -21,3 +21,40 @@ type Oembed struct {
 	Version         string `json:"version"`
 	Width           int    `json:"width"`
 }
+
+// Preview holds the images reddit generates for a link.
+type Preview struct {
+	Images []PreviewImage `json:"images"`
+}
+
+type PreviewImage struct {
+	Source PreviewSource `json:"source"`
+}
+
+type PreviewSource struct {
+	URL    string `json:"url"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}
+
+// MediaMetadata describes one media item of a gallery, keyed by its media id.
+type MediaMetadata struct {
+	Status string             `json:"status"`
+	Kind   string             `json:"e"`
+	Source MediaMetadataImage `json:"s"`
+}
+
+type MediaMetadataImage struct {
+	URL string `json:"u"`
+	GIF string `json:"gif"`
+}
+
+// GalleryData lists a gallery's items in display order.
+type GalleryData struct {
+	Items []GalleryItem `json:"items"`
+}
+
+type GalleryItem struct {
+	MediaID string `json:"media_id"`
+	Caption string `json:"caption"`
+}

@@ -73,8 +73,14 @@
     </div>
 
     {{checkbox "spoilers_enabled" (printf "spoiler-toggle-new-slow-%t" .Slow) `Use spoiler tags` true}}
-    {{checkbox "use_embeds" (printf "embed-new-slow-%t" .Slow) `Use embeds` true}}
-    <p class="help-block">Spoiler tags hide posts marked as spoilers on Reddit. With embeds, videos are linked instead of attached.</p>
+    {{checkbox "plain_text" (printf "plain-text-new-slow-%t" .Slow) `Plain text` false}}
+    <p class="help-block">Spoiler tags hide posts marked as spoilers on Reddit. Plain text posts a short text message instead of a card with the post's images and buttons. NSFW posts are only posted in age-restricted channels.</p>
+
+    <h4 class="mt-3">Filters</h4>
+    {{template "cp_premium_nudge" (dict "IsGuildPremium" .Dot.IsGuildPremium "Title" "Filters are a premium feature.")}}
+    <fieldset {{if not .Dot.IsGuildPremium}}disabled{{end}}>
+        {{template "reddit_feed_filters" (dict "ID" (printf "new-slow-%t" .Slow) "MaxFlairs" .Dot.MaxFlairsPerFeed "MaxPhrases" .Dot.MaxPhrasesPerList "Disabled" (not .Dot.IsGuildPremium))}}
+    </fieldset>
 
     <button type="submit" class="btn btn-success" {{if and (not .Dot.IsGuildPremium) (ge (len .Dot.RedditConfig) .Dot.FreeLimit)}}disabled{{end}}>Add feed</button>
     {{template "cp_premium_at_limit_link" (dict "IsGuildPremium" .Dot.IsGuildPremium "Count" (len .Dot.RedditConfig) "FreeLimit" .Dot.FreeLimit "PremiumLimit" .Dot.PremiumLimit "Name" "Reddit Feeds")}}
@@ -86,6 +92,9 @@
 {{$guild := .Dot.ActiveGuild.ID}}
 {{$channels := .Dot.ActiveGuild.Channels}}
 {{$slow := .Slow}}
+{{$premium := .Dot.IsGuildPremium}}
+{{$maxFlairs := .Dot.MaxFlairsPerFeed}}
+{{$maxPhrases := .Dot.MaxPhrasesPerList}}
 {{range .Dot.RedditConfig}}{{if eq .Slow $slow}}
 <form id="feed-item-{{.ID}}" data-async-form method="post" action="/manage/{{$guild}}/reddit/{{.ID}}/update"><input type="text" class="hidden" name="id" value="{{.ID}}"></form>
 {{end}}{{end}}
@@ -97,7 +106,7 @@
             <th>NSFW filtering</th>
             {{if $slow}}<th>Minimum score</th>{{end}}
             <th class="text-center">Spoiler tags</th>
-            <th class="text-center">Embed</th>
+            <th class="text-center">Plain text</th>
             <th class="text-center">Enabled</th>
             <th>Actions</th>
         </tr>
@@ -120,18 +129,53 @@
             </td>
             {{if $slow}}<td data-label="Minimum score"><input form="feed-item-{{.ID}}" type="number" min="0" name="min_upvotes" value="{{.MinUpvotes}}" class="form-control" aria-label="Minimum score"></td>{{end}}
             <td class="feed-switch" data-label="Spoiler tags">{{checkbox "spoilers_enabled" (print "spoiler-toggle-" .ID) `` .SpoilersEnabled (print `form="feed-item-` .ID `"`) `aria-label="Spoiler tags"`}}</td>
-            <td class="feed-switch" data-label="Embed">{{checkbox "use_embeds" (print "use-embed-" .ID) `` .UseEmbeds (print `form="feed-item-` .ID `"`) `aria-label="Use embed"`}}</td>
+            <td class="feed-switch" data-label="Plain text">{{checkbox "plain_text" (print "plain-text-" .ID) `` (not .UseEmbeds) (print `form="feed-item-` .ID `"`) `aria-label="Plain text"`}}</td>
             <td class="feed-switch" data-label="Enabled">{{checkbox "feed_enabled" (print "feed-enabled-" .ID) `` (not .Disabled) (print `form="feed-item-` .ID `"`) `aria-label="Enabled"`}}</td>
             <td class="text-nowrap feed-actions">
                 <div class="btn-group">
                     <button form="feed-item-{{.ID}}" type="submit" class="btn btn-success"
                         formaction="/manage/{{$guild}}/reddit/{{.ID}}/update">Save</button>
+                    <button type="button" class="btn btn-secondary" data-toggle="collapse" data-target="#feed-filters-{{.ID}}"
+                        aria-expanded="false" aria-controls="feed-filters-{{.ID}}">Filters{{$count := add (len .FilterFlairs) (len .FilterExcludedFlairs) (len .FilterKeywords) (len .FilterExcludedKeywords)}}{{if $count}} ({{$count}}){{end}}</button>
                     <button form="feed-item-{{.ID}}" type="submit" class="btn btn-danger"
                         formaction="/manage/{{$guild}}/reddit/{{.ID}}/delete">Delete</button>
                 </div>
             </td>
         </tr>
+        <tr class="collapse" id="feed-filters-{{.ID}}">
+            <td colspan="{{if $slow}}8{{else}}7{{end}}">
+                {{template "cp_premium_nudge" (dict "IsGuildPremium" $premium "Title" "Filters are a premium feature.")}}
+                <fieldset {{if not $premium}}disabled{{end}}>
+                    {{template "reddit_feed_filters" (dict "ID" .ID "Form" (print "feed-item-" .ID) "Flairs" .FilterFlairs "ExcludedFlairs" .FilterExcludedFlairs "Keywords" .FilterKeywords "ExcludedKeywords" .FilterExcludedKeywords "MaxFlairs" $maxFlairs "MaxPhrases" $maxPhrases "Disabled" (not $premium))}}
+                </fieldset>
+            </td>
+        </tr>
         {{end}}{{end}}
     </tbody>
 </table>
+{{end}}
+
+{{define "reddit_feed_filters"}}
+<div class="form-row">
+    {{template "reddit_filter_tags" (dict "Dot" . "Name" "filter_flairs" "Label" "Only these flairs" "Values" .Flairs "Placeholder" "News, Discussion" "Max" .MaxFlairs
+        "Help" (printf "Posts with one of these flairs. Up to %d flairs per feed, counting both flair lists." .MaxFlairs))}}
+    {{template "reddit_filter_tags" (dict "Dot" . "Name" "filter_excluded_flairs" "Label" "Skip these flairs" "Values" .ExcludedFlairs "Placeholder" "Meme, Rant" "Max" .MaxFlairs
+        "Help" "Posts with any of these flairs are skipped.")}}
+    {{template "reddit_filter_tags" (dict "Dot" . "Name" "filter_keywords" "Label" "Only titles with these words or phrases" "Values" .Keywords "Placeholder" "patch notes, release" "Max" .MaxPhrases
+        "Help" (printf "Whole words or phrases, up to %d." .MaxPhrases))}}
+    {{template "reddit_filter_tags" (dict "Dot" . "Name" "filter_excluded_keywords" "Label" "Skip titles with these words or phrases" "Values" .ExcludedKeywords "Placeholder" "leak, rumor" "Max" .MaxPhrases
+        "Help" (printf "Posts whose title has any of these are skipped. Up to %d." .MaxPhrases))}}
+</div>
+<p class="help-block mt-0">Type a word or phrase and press Enter or comma to add it. Matching ignores case and only matches whole words, so "art" doesn't match "party".</p>
+{{end}}
+
+{{define "reddit_filter_tags"}}
+<div class="form-group mb-3 col-12 col-md-6">
+    <label for="{{.Name}}-{{.Dot.ID}}">{{.Label}}</label>
+    <select multiple class="form-control" id="{{.Name}}-{{.Dot.ID}}" name="{{.Name}}" {{with .Dot.Form}}form="{{.}}"{{end}} {{if .Dot.Disabled}}disabled{{end}}
+        data-plugin-selectTwo data-plugin-options='{"tags": true, "tokenSeparators": [","], "width": "100%", "placeholder": "{{.Placeholder}}", "maximumSelectionLength": {{.Max}}}'>
+        {{range .Values}}<option value="{{.}}" selected>{{.}}</option>{{end}}
+    </select>
+    <p class="help-block mb-0">{{.Help}}</p>
+</div>
 {{end}}
