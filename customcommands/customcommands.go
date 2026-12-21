@@ -1023,6 +1023,7 @@ func (c CustomCommandSlice) Swap(i, j int) {
 const (
 	MaxCommands                   = 100
 	MaxCommandsPremium            = 500
+	MaxCommandsTotal              = 1000
 	MaxRoleTriggerCommands        = 1
 	MaxRoleTriggerCommandsPremium = 5
 	MaxCCResponsesLength          = 10000

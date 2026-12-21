@@ -399,12 +399,15 @@
                     </form>
                     {{end}}
                     <hr/>
-                    <p>You have created <code>{{.CCCount}}</code> custom commands against the total limit of <code>{{.CCLimit}}</code> {{.AdditionalMessage}}</p>
+                    <p>You have <code>{{.CCCount}}</code> enabled custom commands against the limit of <code>{{.CCLimit}}</code> {{.AdditionalMessage}}</p>
                     <form method="post" action="/manage/{{.ActiveGuild.ID}}/customcommands/commands/new">
                         <input type="text" name="GroupID" hidden
                             value="{{if .CurrentCommandGroup}}{{.CurrentCommandGroup.ID}}{{end}}">
-                        <button type="submit" class="btn btn-block btn-success" {{if ge .CCCount .CCLimit}}disabled{{end}}>Create
+                        <button type="submit" class="btn btn-block btn-success" {{if or (ge .CCCount .CCLimit) (ge .CCTotalCount .CCTotalLimit)}}disabled{{end}}>Create
                             a new Custom Command</button>
+                        {{if ge .CCTotalCount .CCTotalLimit}}
+                        <small class="form-text text-danger">You've reached the limit of {{.CCTotalLimit}} custom commands in total, including disabled ones. Delete some to create new ones.</small>
+                        {{end}}
                         {{template "cp_premium_at_limit_link" (dict "IsGuildPremium" .IsGuildPremium "Count" .CCCount "FreeLimit" .FreeLimit "PremiumLimit" .PremiumLimit "Name" "Custom Commands")}}
                     </form>
                     
