@@ -24,4 +24,12 @@ ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS disabled BOOLEAN NOT NULL DEFA
 
 `, `
 ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS spoilers_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+`, `
+ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS filter_flairs TEXT[] NOT NULL DEFAULT '{}';
+`, `
+ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS filter_keywords TEXT[] NOT NULL DEFAULT '{}';
+`, `
+ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS filter_excluded_keywords TEXT[] NOT NULL DEFAULT '{}';
+`, `
+ALTER TABLE reddit_feeds ADD COLUMN IF NOT EXISTS filter_excluded_flairs TEXT[] NOT NULL DEFAULT '{}';
 `}

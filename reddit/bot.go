@@ -8,10 +8,12 @@ import (
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/commands"
+	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/lib/dcmd"
 	"github.com/botlabs-gg/yagpdb/v2/reddit/models"
 	"github.com/botlabs-gg/yagpdb/v2/stdcommands/util"
 	"github.com/volatiletech/sqlboiler/v4/queries/qm"
+	"github.com/volatiletech/sqlboiler/v4/types"
 )
 
 var _ bot.RemoveGuildHandler = (*Plugin)(nil)
@@ -39,6 +41,39 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 		_, err = feeds.UpdateAllG(context.Background(), models.M{"disabled": true})
 		if err != nil {
 			return errors.WrapIf(err, "failed disabling reddit feeds on premium removal")
+		}
+	}
+
+	_, err = models.RedditFeeds(models.RedditFeedWhere.GuildID.EQ(guildID)).UpdateAllG(context.Background(), models.M{
+		"filter_flairs":            types.StringArray{},
+		"filter_keywords":          types.StringArray{},
+		"filter_excluded_keywords": types.StringArray{},
+		"filter_excluded_flairs":   types.StringArray{},
+	})
+	if err != nil {
+		return errors.WrapIf(err, "failed clearing reddit feed filters on premium removal")
+	}
+
+	return clearGuildFeedCaches(guildID)
+}
+
+// clearGuildFeedCaches makes the feed reload the settings of every subreddit the server follows.
+func clearGuildFeedCaches(guildID int64) error {
+	feeds, err := models.RedditFeeds(models.RedditFeedWhere.GuildID.EQ(guildID)).AllG(context.Background())
+	if err != nil {
+		return errors.WrapIf(err, "failed getting reddit feeds")
+	}
+
+	cleared := make(map[PubSubSubredditEventData]bool)
+	for _, feed := range feeds {
+		evt := PubSubSubredditEventData{Subreddit: feed.Subreddit, Slow: feed.Slow}
+		if cleared[evt] {
+			continue
+		}
+		cleared[evt] = true
+
+		if err := pubsub.Publish("reddit_clear_subreddit_cache", -1, evt); err != nil {
+			return errors.WrapIf(err, "failed clearing reddit feed cache")
 		}
 	}
 

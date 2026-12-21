@@ -72,6 +72,13 @@ type Link struct {
 	Visited           bool   `json:"visited"`
 	IsRobotIndexable  bool   `json:"is_robot_indexable"`
 	Spoiler           bool   `json:"spoiler"`
+
+	RemovedByCategory string                   `json:"removed_by_category"`
+	IsVideo           bool                     `json:"is_video"`
+	IsGallery         bool                     `json:"is_gallery"`
+	Preview           *Preview                 `json:"preview"`
+	MediaMetadata     map[string]MediaMetadata `json:"media_metadata"`
+	GalleryData       *GalleryData             `json:"gallery_data"`
 }
 
 const linkType = "t3"
