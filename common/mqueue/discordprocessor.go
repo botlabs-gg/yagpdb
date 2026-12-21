@@ -2,6 +2,7 @@ package mqueue
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"emperror.dev/errors"
@@ -144,6 +145,15 @@ func trySendNormal(l *logrus.Entry, elem *QueuedElement) (err error) {
 
 var errGuildNotFound = errors.New("Guild not found")
 
+// messageAvatarURL is the avatar to send with a webhook message. A source's avatar is usually image data
+// that discord only takes when the webhook is created, which already gave the webhook that avatar.
+func messageAvatarURL(avatar string) string {
+	if strings.HasPrefix(avatar, "https://") || strings.HasPrefix(avatar, "http://") {
+		return avatar
+	}
+	return ""
+}
+
 func trySendWebhook(l *logrus.Entry, elem *QueuedElement) (err error) {
 	// Helper to fetch or create the webhook
 	getWebhook := func() (*webhook, string, error) {
@@ -178,7 +188,7 @@ func trySendWebhook(l *logrus.Entry, elem *QueuedElement) (err error) {
 		params := &discordgo.WebhookParams{
 			Content:         elem.MessageSend.Content,
 			Username:        elem.WebhookUsername,
-			AvatarURL:       avatar,
+			AvatarURL:       messageAvatarURL(avatar),
 			Embeds:          elem.MessageSend.Embeds,
 			Components:      elem.MessageSend.Components,
 			Flags:           elem.MessageSend.Flags,
