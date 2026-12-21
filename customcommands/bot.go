@@ -255,7 +255,10 @@ var cmdDiagnoseCCTriggers = &commands.YAGCommand{
 		}
 
 		// Use the raw input, not dcmd's interpretation of it (which may drop characters.)
-		input := data.TraditionalTriggerData.MessageStrippedPrefix
+		input := data.Args[0].Str()
+		if data.TraditionalTriggerData != nil {
+			input = data.TraditionalTriggerData.MessageStrippedPrefix
+		}
 
 		var triggered []*models.CustomCommand
 		for _, cmd := range cmds {
