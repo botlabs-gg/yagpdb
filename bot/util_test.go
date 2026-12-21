@@ -109,6 +109,16 @@ func TestValidateDMComponents(t *testing.T) {
 		}}}, false},
 		{"link button accessory", []discordgo.TopLevelComponent{discordgo.Section{Accessory: linkButton}}, false},
 		{"custom button accessory", []discordgo.TopLevelComponent{&discordgo.Section{Accessory: customButton}}, true},
+		{"text collapsible", []discordgo.TopLevelComponent{&discordgo.Collapsible{Items: []discordgo.CollapsibleItem{
+			{Label: "x", Components: []discordgo.TopLevelComponent{&discordgo.TextDisplay{Content: "x"}}},
+		}}}, false},
+		{"custom button in collapsible", []discordgo.TopLevelComponent{&discordgo.Collapsible{Items: []discordgo.CollapsibleItem{
+			{Label: "x", Components: []discordgo.TopLevelComponent{&discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{customButton}}}},
+		}}}, true},
+		{"link overflow menu", []discordgo.TopLevelComponent{&discordgo.Section{Accessory: overflowMenu(discordgo.MenuActionItemStyleLink)}}, false},
+		{"action overflow menu", []discordgo.TopLevelComponent{&discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{
+			overflowMenu(discordgo.MenuActionItemStyleLink, discordgo.MenuActionItemStyleDefault),
+		}}}, true},
 	}
 
 	for _, c := range cases {
@@ -116,6 +126,31 @@ func TestValidateDMComponents(t *testing.T) {
 		if (err != nil) != c.wantErr {
 			t.Errorf("%s: got err %v, want error %t", c.name, err, c.wantErr)
 		}
+	}
+}
+
+func overflowMenu(styles ...discordgo.MenuActionItemStyle) *discordgo.OverflowMenu {
+	group := discordgo.OverflowMenuGroup{}
+	for _, style := range styles {
+		group.Components = append(group.Components, discordgo.MenuActionItem{Label: "x", Style: style, CustomID: "x"})
+	}
+	return &discordgo.OverflowMenu{Groups: []discordgo.OverflowMenuGroup{group}}
+}
+
+func TestCountComponentsNewComponents(t *testing.T) {
+	components := []discordgo.TopLevelComponent{
+		&discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{overflowMenu(1, 1, 2)}},
+		&discordgo.Container{Components: []discordgo.TopLevelComponent{
+			&discordgo.Collapsible{Items: []discordgo.CollapsibleItem{
+				{Label: "a", Components: []discordgo.TopLevelComponent{&discordgo.TextDisplay{}, &discordgo.Separator{}}},
+				{Label: "b", Components: []discordgo.TopLevelComponent{&discordgo.TextDisplay{}}},
+			}},
+		}},
+	}
+
+	// row + menu + 3 items, then container + collapsible + 3 children; collapsible items don't count
+	if got := countComponents(components); got != 10 {
+		t.Errorf("expected 10 components, got %d", got)
 	}
 }
 

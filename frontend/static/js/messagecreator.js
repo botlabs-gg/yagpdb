@@ -12,7 +12,11 @@
     let renderInlineMarkdown = preview.renderInlineMarkdown;
     let emojiNode = preview.emojiNode;
 
-    let NODE_TITLES = { 1: "Action Row", 9: "Section", 10: "Text", 12: "Media Gallery", 14: "Separator", 17: "Container" };
+    let NODE_TITLES = { 1: "Action Row", 9: "Section", 10: "Text", 12: "Media Gallery", 14: "Separator", 17: "Container", 24: "Collapsible" };
+    let THUMBNAIL_SIZES = [{ v: 0, t: "Large (responsive)" }, { v: 1, t: "Large" }, { v: 2, t: "Medium (responsive)" }, { v: 3, t: "Medium" }, { v: 4, t: "Small" }];
+    let MENU_ITEM_STYLES = [{ v: 1, t: "Default" }, { v: 2, t: "Danger" }, { v: 3, t: "Link" }];
+    let MAX_OVERFLOW_ITEMS = 8;
+    let MAX_COLLAPSIBLE_ITEMS = 10;
 
     let TEMPLATE_PREFIX = "templates-";
     let MAX_CUSTOM_ID = 100;                                 // Discord limit, including the prefix
@@ -213,14 +217,21 @@
     function charLen(s) { return s ? String(s).length : 0; }
     function isURL(s) { return /^https?:\/\//i.test(s) || /^attachment:\/\//i.test(s); }
 
+    // Collapsible items themselves don't count toward the limit, but an overflow menu's items do.
     function countAllComponents(comps) {
         let n = 0;
         (comps || []).forEach(function (c) {
             n++;
             if (c.components) n += countAllComponents(c.components);
-            if (c.accessory) n++;
+            if (c.accessory) n += countAllComponents([c.accessory]);
+            (c.items && c.type === 24 ? c.items : []).forEach(function (it) { n += countAllComponents(it.components); });
+            if (c.type === 25) n += overflowItems(c).length;
         });
         return n;
+    }
+
+    function overflowItems(menu) {
+        return (menu.groups || []).reduce(function (all, g) { return all.concat(g.components || []); }, []);
     }
 
     function validateComposed(msg, mode) {
@@ -235,6 +246,8 @@
             }
             let rows = (msg.components || []).filter(function (c) { return c.type === 1; }).length;
             if (rows > 5) errs.push("A message can have at most 5 action rows.");
+            let hasOverflow = (msg.components || []).some(function (r) { return (r.components || []).some(function (c) { return c.type === 25; }); });
+            if (hasOverflow) errs.push("Overflow menus need a Components V2 message.");
         } else {
             if (!(msg.components || []).length) errs.push("Add at least one component for a Components V2 message.");
             if (countAllComponents(msg.components) > 40) errs.push("A Components V2 message can have at most 40 components in total.");
@@ -270,7 +283,7 @@
                     let items = c.components || [];
                     if (!items.length) errs.push("An action row is empty - add a button or select menu, or remove it.");
                     if (items.length > 5) errs.push("An action row can have at most 5 components.");
-                    if (items.some(function (x) { return x.type !== 2; }) && items.length > 1) {
+                    if (items.some(function (x) { return x.type !== 2 && x.type !== 25; }) && items.length > 1) {
                         errs.push("A select menu can't share an action row with other components.");
                     }
                     items.forEach(function (x) { validateInteractive(x, errs); });
@@ -279,10 +292,13 @@
                     if (!(c.components || []).length) errs.push("A container must contain at least one component.");
                     validateComponents(c.components || [], errs);
                     break;
+                case 24:
+                    validateCollapsible(c, errs);
+                    break;
                 case 9:
                     if (!(c.components || []).some(function (t) { return t.type === 10 && t.content; })) errs.push("A section needs at least one non-empty text component.");
-                    if (!c.accessory) errs.push("A section needs an accessory (button or thumbnail).");
-                    else if (c.accessory.type === 2) validateInteractive(c.accessory, errs);
+                    if (!c.accessory) errs.push("A section needs an accessory (button, thumbnail or overflow menu).");
+                    else if (c.accessory.type === 2 || c.accessory.type === 25) validateInteractive(c.accessory, errs);
                     else if (c.accessory.type === 11 && !(c.accessory.media && c.accessory.media.url)) errs.push("A section thumbnail needs an image URL.");
                     break;
                 case 10:
@@ -300,8 +316,44 @@
         });
     }
 
+    function validateCollapsible(c, errs) {
+        let items = c.items || [];
+        if (items.length < 1 || items.length > MAX_COLLAPSIBLE_ITEMS) errs.push("A collapsible needs between 1 and " + MAX_COLLAPSIBLE_ITEMS + " items.");
+        items.forEach(function (it, i) {
+            let n = "Collapsible item " + (i + 1);
+            if (!it.label) errs.push(n + " needs a label.");
+            if (charLen(it.label) > 100) errs.push(n + ": label exceeds 100 characters.");
+            if (charLen(it.description) > 100) errs.push(n + ": description exceeds 100 characters.");
+            if (!(it.components || []).length) errs.push(n + " needs at least one component.");
+            validateComponents(it.components || [], errs);
+        });
+    }
+
+    function validateOverflowMenu(c, errs) {
+        let groups = c.groups || [];
+        let items = overflowItems(c);
+        if (!items.length) errs.push("An overflow menu needs at least one item.");
+        if (items.length > MAX_OVERFLOW_ITEMS) errs.push("An overflow menu can have at most " + MAX_OVERFLOW_ITEMS + " items across all groups.");
+        groups.forEach(function (g) {
+            if (!(g.components || []).length) errs.push("An overflow menu group can't be empty - add an item or remove it.");
+            if (charLen(g.label) > 80) errs.push("An overflow menu group label exceeds 80 characters.");
+        });
+        items.forEach(function (it) {
+            if (!it.label) errs.push("An overflow menu item needs a label.");
+            if (charLen(it.label) > 80) errs.push("An overflow menu item label exceeds 80 characters.");
+            if (charLen(it.description) > 100) errs.push("An overflow menu item description exceeds 100 characters.");
+            if (it.style === 3) {
+                if (!it.url) errs.push("A link overflow menu item needs a URL.");
+                else if (!isURL(it.url)) errs.push("An overflow menu item URL must start with http:// or https://.");
+            }
+            if (it.custom_id && charLen(it.custom_id) > MAX_CUSTOM_ID) errs.push("An overflow menu item custom id is too long (max " + MAX_SUFFIX + " characters, plus the templates- prefix).");
+        });
+    }
+
     function validateInteractive(c, errs) {
-        if (c.type === 2) {
+        if (c.type === 25) {
+            validateOverflowMenu(c, errs);
+        } else if (c.type === 2) {
             if (c.style === 5) {
                 if (!c.url) errs.push("A link button needs a URL.");
                 else if (!isURL(c.url)) errs.push("A link button URL must start with http:// or https://.");
@@ -486,6 +538,10 @@
     function defContainer() { return { type: 17, accent_color: 5793266, components: [] }; }
     function defSeparator() { return { type: 14, divider: true, spacing: 1 }; }
     function defGallery() { return { type: 12, items: [{ media: { url: "" } }] }; }
+    function defMenuItem() { return { type: 26, style: 1, label: "Action", custom_id: "" }; }
+    function defOverflow() { return { type: 25, groups: [{ components: [defMenuItem()] }] }; }
+    function defCollapsibleItem(n) { return { label: "Item " + n, components: [{ type: 10, content: "Hidden until expanded" }] }; }
+    function defCollapsible() { return { type: 24, items: [defCollapsibleItem(1)] }; }
 
     function makeAddBar(list, context) {
         let bar = el("div", { class: "mc-add-bar" });
@@ -499,6 +555,7 @@
             add("+ Action row", defActionRow);
             add("+ Section", defSection);
             if (context === "v2top") add("+ Container", defContainer);
+            if (context !== "v2collapsible") add("+ Collapsible", defCollapsible);
             add("+ Separator", defSeparator);
             add("+ Media gallery", defGallery);
         }
@@ -532,6 +589,7 @@
             case 9: body = sectionBody(node); break;
             case 17: body = containerBody(node); break;
             case 12: body = galleryBody(node); break;
+            case 24: body = collapsibleBody(node); break;
             default: body = el("div", { class: "text-muted small" }, ["Unsupported component type " + node.type]);
         }
         card.appendChild(body);
@@ -547,27 +605,108 @@
 
     function actionRowBody(node) {
         node.components = node.components || [];
-        let hasSelect = node.components.some(function (c) { return c.type !== 2; });
+        let hasSelect = node.components.some(function (c) { return c.type !== 2 && c.type !== 25; });
+        let v2 = currentMode === "componentsv2";
         let body = el("div");
         node.components.forEach(function (child, ci) { body.appendChild(interactiveEditor(child, node.components, ci)); });
         let bar = el("div", { class: "mc-add-bar mt-1" });
-        if (node.components.length === 0) {
+        function addButtons() {
             bar.appendChild(btn("+ Button", "btn-block btn-outline-secondary", function () { node.components.push(defButton()); rebuildEditor(); }));
+            if (v2) bar.appendChild(btn("+ Overflow menu", "btn-block btn-outline-secondary", function () { node.components.push(defOverflow()); rebuildEditor(); }));
+        }
+        if (node.components.length === 0) {
+            addButtons();
             bar.appendChild(btn("+ Select menu", "btn-block btn-outline-secondary", function () { node.components.push(defSelect()); rebuildEditor(); }));
-            bar.appendChild(el("span", { class: "small text-muted ml-1" }, ["Up to 5 buttons, or one select menu."]));
+            bar.appendChild(el("span", { class: "small text-muted ml-1" }, [v2 ? "Up to 5 buttons and overflow menus, or one select menu." : "Up to 5 buttons, or one select menu."]));
         } else if (hasSelect) {
             bar.appendChild(el("span", { class: "small text-muted" }, ["A select menu takes up the whole row."]));
         } else if (node.components.length < 5) {
-            bar.appendChild(btn("+ Button", "btn-block btn-outline-secondary", function () { node.components.push(defButton()); rebuildEditor(); }));
+            addButtons();
         }
         body.appendChild(bar);
         return body;
     }
 
     function interactiveEditor(child, list, idx) {
-        let wrap = nodeCard(child.type === 2 ? "Button" : "Select menu", list, idx);
-        wrap.body.appendChild(child.type === 2 ? buttonEditor(child) : selectEditor(child));
+        let title = child.type === 2 ? "Button" : child.type === 25 ? "Overflow menu" : "Select menu";
+        let wrap = nodeCard(title, list, idx);
+        wrap.body.appendChild(child.type === 2 ? buttonEditor(child) : child.type === 25 ? overflowEditor(child) : selectEditor(child));
         return wrap.card;
+    }
+
+    function overflowEditor(node) {
+        node.groups = node.groups || [{ components: [] }];
+        let wrap = el("div");
+        let total = overflowItems(node).length;
+        node.groups.forEach(function (group, gi) {
+            group.components = group.components || [];
+            let card = nodeCard("Group " + (gi + 1), node.groups, gi);
+            card.body.appendChild(field("Header (optional)", group.label, function (v) {
+                if (v) group.label = v; else delete group.label; refreshPreview();
+            }, { maxlength: 80 }));
+            group.components.forEach(function (item, ii) {
+                let itemCard = nodeCard("Item", group.components, ii);
+                itemCard.body.appendChild(menuItemEditor(item));
+                card.body.appendChild(itemCard.card);
+            });
+            if (total < MAX_OVERFLOW_ITEMS) {
+                card.body.appendChild(btn("+ Item", "btn-block btn-outline-secondary", function () { group.components.push(defMenuItem()); rebuildEditor(); }));
+            }
+            wrap.appendChild(card.card);
+        });
+        if (total < MAX_OVERFLOW_ITEMS) {
+            wrap.appendChild(btn("+ Group", "btn-block btn-outline-secondary", function () { node.groups.push({ components: [defMenuItem()] }); rebuildEditor(); }));
+        }
+        wrap.appendChild(el("span", { class: "small text-muted" }, ["Up to " + MAX_OVERFLOW_ITEMS + " items across all groups."]));
+        return wrap;
+    }
+
+    function menuItemEditor(item) {
+        let wrap = el("div");
+        wrap.appendChild(selectField("Style", MENU_ITEM_STYLES, item.style || 1, function (v) {
+            item.style = parseInt(v);
+            if (item.style === 3) { delete item.custom_id; if (item.url == null) item.url = ""; }
+            else { delete item.url; if (item.custom_id == null) item.custom_id = ""; }
+            rebuildEditor();
+        }));
+        wrap.appendChild(field("Label", item.label, function (v) { item.label = v; refreshPreview(); }, { maxlength: 80 }));
+        wrap.appendChild(field("Description (optional)", item.description, function (v) {
+            if (v) item.description = v; else delete item.description; refreshPreview();
+        }, { maxlength: 100 }));
+        if (item.style === 3) {
+            wrap.appendChild(field("URL", item.url, function (v) { item.url = v; refreshPreview(); }, { placeholder: "https://..." }));
+        } else {
+            wrap.appendChild(customIdField(item));
+        }
+        wrap.appendChild(field("Emoji (optional)", formatEmoji(item.emoji), function (v) {
+            let emoji = parseEmoji(v);
+            if (emoji) item.emoji = emoji; else delete item.emoji; refreshPreview();
+        }, { placeholder: "e.g. 🔥", emojiPicker: "replace" }));
+        return wrap;
+    }
+
+    function collapsibleBody(node) {
+        node.items = node.items || [defCollapsibleItem(1)];
+        let body = el("div");
+        node.items.forEach(function (item, ii) {
+            item.components = item.components || [];
+            let card = nodeCard("Item " + (ii + 1), node.items, ii);
+            card.body.appendChild(field("Label", item.label, function (v) { item.label = v; refreshPreview(); },
+                { maxlength: 100, help: "Plain text, markdown isn't supported here." }));
+            card.body.appendChild(field("Description (optional)", item.description, function (v) {
+                if (v) item.description = v; else delete item.description; refreshPreview();
+            }, { maxlength: 100 }));
+            card.body.appendChild(switchField("Expanded when the message is first shown", !!item.expanded, function (on) {
+                if (on) item.expanded = true; else delete item.expanded; refreshPreview();
+            }, "small mb-2"));
+            item.components.forEach(function (child, ci) { card.body.appendChild(renderNode(child, item.components, ci)); });
+            card.body.appendChild(makeAddBar(item.components, "v2collapsible"));
+            body.appendChild(card.card);
+        });
+        if (node.items.length < MAX_COLLAPSIBLE_ITEMS) {
+            body.appendChild(btn("+ Item", "btn-block btn-outline-secondary", function () { node.items.push(defCollapsibleItem(node.items.length + 1)); rebuildEditor(); }));
+        }
+        return body;
     }
 
     function buttonEditor(node) {
@@ -645,12 +784,21 @@
         });
         if (node.components.length < 3) body.appendChild(btn("+ Text", "btn-block btn-outline-secondary", function () { node.components.push(defText()); rebuildEditor(); }));
         body.appendChild(el("hr", { class: "my-2" }));
-        body.appendChild(selectField("Accessory", [{ v: 2, t: "Button" }, { v: 11, t: "Thumbnail" }], node.accessory.type, function (v) {
-            node.accessory = parseInt(v) === 2 ? defButton() : { type: 11, media: { url: "" } };
+        body.appendChild(selectField("Accessory", [{ v: 2, t: "Button" }, { v: 11, t: "Thumbnail" }, { v: 25, t: "Overflow menu" }], node.accessory.type, function (v) {
+            v = parseInt(v);
+            node.accessory = v === 2 ? defButton() : v === 25 ? defOverflow() : { type: 11, media: { url: "" } };
             rebuildEditor();
         }));
         if (node.accessory.type === 2) body.appendChild(buttonEditor(node.accessory));
-        else body.appendChild(field("Thumbnail URL", node.accessory.media && node.accessory.media.url, function (v) { node.accessory.media = { url: v }; refreshPreview(); }, { placeholder: "https://..." }));
+        else if (node.accessory.type === 25) body.appendChild(overflowEditor(node.accessory));
+        else {
+            body.appendChild(field("Thumbnail URL", node.accessory.media && node.accessory.media.url, function (v) { node.accessory.media = { url: v }; refreshPreview(); }, { placeholder: "https://..." }));
+            body.appendChild(selectField("Size", THUMBNAIL_SIZES, node.accessory.size || 0, function (v) {
+                v = parseInt(v);
+                if (v) node.accessory.size = v; else delete node.accessory.size;
+                refreshPreview();
+            }));
+        }
         return body;
     }
 
@@ -686,7 +834,8 @@
     // (loaded without the templates- prefix) keep their id verbatim; everything else gets the
     // "templates-" prefix added to the user-entered suffix (blank stays blank for server auto-fill).
     function finalizeInteractive(c) {
-        if (c.type === 2 && c.style === 5) { delete c.custom_id; delete c._locked; return; }
+        if (c.type === 25) { overflowItems(c).forEach(finalizeInteractive); return; }
+        if ((c.type === 2 && c.style === 5) || (c.type === 26 && c.style === 3)) { delete c.custom_id; delete c._locked; return; }
         if (c._locked) { delete c._locked; return; }
         delete c._locked;
         let s = (c.custom_id || "").trim();
@@ -697,6 +846,7 @@
         arr.forEach(function (c) {
             if (c.type === 1) (c.components || []).forEach(finalizeInteractive);
             else if (c.type === 17) finalizeWalk(c.components || []);
+            else if (c.type === 24) (c.items || []).forEach(function (it) { finalizeWalk(it.components || []); });
             else if (c.type === 9 && c.accessory) finalizeInteractive(c.accessory);
         });
     }
@@ -704,7 +854,8 @@
     // Loaded (edit) inverse of finalizeInteractive: strip the templates- prefix to show the bare
     // suffix; ids that were never templated are flagged _locked so the UI won't let them be edited.
     function adaptInteractive(c) {
-        if (c.type === 2 && c.style === 5) return; // link button, no custom_id
+        if (c.type === 25) { overflowItems(c).forEach(adaptInteractive); return; }
+        if ((c.type === 2 && c.style === 5) || (c.type === 26 && c.style === 3)) return; // links have no custom_id
         let id = c.custom_id || "";
         if (id.indexOf(TEMPLATE_PREFIX) === 0) { c.custom_id = id.slice(TEMPLATE_PREFIX.length); c._locked = false; }
         else if (id) { c._locked = true; }
@@ -715,6 +866,7 @@
         arr.forEach(function (c) {
             if (c.type === 1) (c.components || []).forEach(adaptInteractive);
             else if (c.type === 17) adaptLoadedComponents(c.components || []);
+            else if (c.type === 24) (c.items || []).forEach(function (it) { adaptLoadedComponents(it.components || []); });
             else if (c.type === 9 && c.accessory) adaptInteractive(c.accessory);
         });
     }
@@ -725,6 +877,10 @@
         comps.forEach(function (c) {
             if (c.type === 1) { if (c.components && c.components.length) out.push(c); }
             else if (c.type === 17) { c.components = pruneEmpty(c.components || []); if (c.components.length) out.push(c); }
+            else if (c.type === 24) {
+                c.items = (c.items || []).filter(function (it) { it.components = pruneEmpty(it.components || []); return it.components.length; });
+                if (c.items.length) out.push(c);
+            }
             else out.push(c);
         });
         return out;
@@ -764,6 +920,8 @@
 
     let CODE_INDENT = "\t";
     let BUTTON_STYLE_NAMES = { 1: "primary", 2: "secondary", 3: "success", 4: "danger", 5: "link" };
+    let MENU_ITEM_STYLE_NAMES = { 2: "danger", 3: "link" };
+    let THUMBNAIL_SIZE_NAMES = { 1: "large", 2: "medium_responsive", 3: "medium", 4: "small" };
     let MENU_TYPE_NAMES = { 5: "user", 6: "role", 7: "mentionable", 8: "channel" };
 
     function codeString(s) {
@@ -838,7 +996,31 @@
         return codePairs("cmenu", pairs);
     }
 
-    function codeInteractive(c) { return c.type === 2 ? codeButton(c) : codeMenu(c); }
+    function codeMenuItem(it) {
+        let pairs = [["label", codeString(it.label || "")]];
+        if (MENU_ITEM_STYLE_NAMES[it.style]) pairs.push(["style", codeString(MENU_ITEM_STYLE_NAMES[it.style])]);
+        if (it.description) pairs.push(["description", codeString(it.description)]);
+        if (it.emoji) pairs.push(["emoji", codeEmoji(it.emoji)]);
+        if (it.style === 3) pairs.push(["url", codeString(it.url || "")]);
+        else if (codeCustomID(it.custom_id)) pairs.push(["custom_id", codeString(codeCustomID(it.custom_id))]);
+        if (it.disabled) pairs.push(["disabled", "true"]);
+        return codePairs("sdict", pairs);
+    }
+
+    function codeOverflow(m) {
+        let groups = m.groups || [];
+        if (groups.length === 1 && !groups[0].label) {
+            return codePairs("coverflowMenu", [["items", codeSlice((groups[0].components || []).map(codeMenuItem))]]);
+        }
+        return codePairs("coverflowMenu", [["groups", codeSlice(groups.map(function (g) {
+            let pairs = [];
+            if (g.label) pairs.push(["label", codeString(g.label)]);
+            pairs.push(["items", codeSlice((g.components || []).map(codeMenuItem))]);
+            return codePairs("sdict", pairs);
+        }))]]);
+    }
+
+    function codeInteractive(c) { return c.type === 2 ? codeButton(c) : c.type === 25 ? codeOverflow(c) : codeMenu(c); }
 
     function codeEmbed(e) {
         return codePairs("cembed", Object.keys(e).map(function (k) {
@@ -866,10 +1048,12 @@
                 let pairs = [["text", texts.length === 1 ? texts[0] : codeSlice(texts)]];
                 let acc = c.accessory;
                 if (acc && acc.type === 2) pairs.push(["button", codeButton(acc)]);
+                else if (acc && acc.type === 25) pairs.push(["overflow_menu", codeOverflow(acc)]);
                 else if (acc && acc.type === 11) {
                     let thumb = [["media", codeString((acc.media && acc.media.url) || "")]];
                     if (acc.description) thumb.push(["description", codeString(acc.description)]);
                     if (acc.spoiler) thumb.push(["spoiler", "true"]);
+                    if (THUMBNAIL_SIZE_NAMES[acc.size]) thumb.push(["size", codeString(THUMBNAIL_SIZE_NAMES[acc.size])]);
                     pairs.push(["thumbnail", codePairs("sdict", thumb)]);
                 }
                 entries.push(["section", codePairs("sdict", pairs)]);
@@ -889,6 +1073,14 @@
                 if (c.spoiler) pairs.push(["spoiler", "true"]);
                 pairs.push(["components", codePairs("componentBuilder", codeV2Entries(c.components || []))]);
                 entries.push(["container", codePairs("sdict", pairs)]);
+            } else if (c.type === 24) {
+                entries.push(["collapsible", codePairs("sdict", [["items", codeSlice((c.items || []).map(function (it) {
+                    let pairs = [["label", codeString(it.label || "")]];
+                    if (it.description) pairs.push(["description", codeString(it.description)]);
+                    if (it.expanded) pairs.push(["expanded", "true"]);
+                    pairs.push(["components", codePairs("componentBuilder", codeV2Entries(it.components || []))]);
+                    return codePairs("sdict", pairs);
+                }))]])]);
             } else if (c.type === 1) {
                 entries.push(["interactive_components", codeSlice((c.components || []).map(codeInteractive))]);
             }

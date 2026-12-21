@@ -33,6 +33,10 @@ const (
 	RadioGroupComponent            ComponentType = 21
 	CheckboxGroupComponent         ComponentType = 22
 	CheckboxComponent              ComponentType = 23
+	CollapsibleComponent           ComponentType = 24
+	OverflowMenuComponent          ComponentType = 25
+	MenuActionItemComponent        ComponentType = 26
+	ColorPickerComponent           ComponentType = 28
 )
 
 // MessageComponent is a base interface for all message components.
@@ -87,6 +91,12 @@ func (umc *unmarshalableMessageComponent) UnmarshalJSON(src []byte) error {
 		umc.MessageComponent = &CheckboxGroup{}
 	case CheckboxComponent:
 		umc.MessageComponent = &Checkbox{}
+	case CollapsibleComponent:
+		umc.MessageComponent = &Collapsible{}
+	case OverflowMenuComponent:
+		umc.MessageComponent = &OverflowMenu{}
+	case ColorPickerComponent:
+		umc.MessageComponent = &ColorPicker{}
 	default:
 		logrus.Warnf("unknown component type: %d", v.Type)
 		umc.MessageComponent = &UnknownComponent{}
@@ -521,6 +531,14 @@ func GetTextDisplayContent(component TopLevelComponent) (contents []string) {
 		return GetTextDisplayContent(*typed)
 	case *TextDisplay:
 		return GetTextDisplayContent(*typed)
+	case *Collapsible:
+		return GetTextDisplayContent(*typed)
+	case Collapsible:
+		for _, item := range typed.Items {
+			for _, c := range item.Components {
+				contents = append(contents, GetTextDisplayContent(c)...)
+			}
+		}
 	case Section:
 		for _, c := range typed.Components {
 			comp, ok := c.(TopLevelComponent)
@@ -660,12 +678,24 @@ const (
 	ContentScanFlagIsSelfHarmContent ContentScanFlags = 1 << 2
 )
 
+// ThumbnailSize is the display size of a thumbnail, responsive sizes shrink when the message has less room.
+type ThumbnailSize int
+
+const (
+	ThumbnailSizeLargeResponsive  ThumbnailSize = 0
+	ThumbnailSizeLarge            ThumbnailSize = 1
+	ThumbnailSizeMediumResponsive ThumbnailSize = 2
+	ThumbnailSizeMedium           ThumbnailSize = 3
+	ThumbnailSizeSmall            ThumbnailSize = 4
+)
+
 // Thumbnail represents thumbnail component.
 type Thumbnail struct {
 	ID          int               `json:"id,omitempty"`
 	Media       UnfurledMediaItem `json:"media"`
 	Description string            `json:"description,omitempty"`
 	Spoiler     bool              `json:"spoiler,omitempty"`
+	Size        ThumbnailSize     `json:"size,omitempty"`
 }
 
 // MarshalJSON is a method for marshaling Thumbnail to a JSON object.
@@ -992,5 +1022,190 @@ func (Checkbox) IsInteractive() bool {
 }
 
 func (Checkbox) IsAllowedInLabel() bool {
+	return true
+}
+
+// CollapsibleItem is one expandable entry of a Collapsible.
+type CollapsibleItem struct {
+	Label       string              `json:"label"`
+	Description string              `json:"description,omitempty"`
+	Expanded    bool                `json:"expanded,omitempty"`
+	Components  []TopLevelComponent `json:"components"`
+}
+
+// UnmarshalJSON is a helper function to unmarshal CollapsibleItem.
+func (i *CollapsibleItem) UnmarshalJSON(data []byte) error {
+	type collapsibleItem CollapsibleItem
+	var v struct {
+		collapsibleItem
+		RawComponents []unmarshalableMessageComponent `json:"components"`
+	}
+
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+
+	*i = CollapsibleItem(v.collapsibleItem)
+	i.Components = make([]TopLevelComponent, len(v.RawComponents))
+	for idx, raw := range v.RawComponents {
+		comp, ok := raw.MessageComponent.(TopLevelComponent)
+		if !ok {
+			return errors.New("non top level component passed to collapsible item")
+		}
+		i.Components[idx] = comp
+	}
+	return nil
+}
+
+// Collapsible is a layout component grouping components into items that users can expand and collapse.
+type Collapsible struct {
+	ID    int               `json:"id,omitempty"`
+	Items []CollapsibleItem `json:"items"`
+}
+
+// MarshalJSON is a method for marshaling Collapsible to a JSON object.
+func (c Collapsible) MarshalJSON() ([]byte, error) {
+	type collapsible Collapsible
+
+	return json.Marshal(struct {
+		collapsible
+		Type ComponentType `json:"type"`
+	}{
+		collapsible: collapsible(c),
+		Type:        c.Type(),
+	})
+}
+
+// Type is a method to get the type of a component.
+func (Collapsible) Type() ComponentType {
+	return CollapsibleComponent
+}
+
+// IsTopLevel is a method to assert the component as top level.
+func (Collapsible) IsTopLevel() bool {
+	return true
+}
+
+func (Collapsible) IsModalSupported() bool {
+	return false
+}
+
+// MenuActionItemStyle is the style of a menu action item.
+type MenuActionItemStyle uint
+
+const (
+	MenuActionItemStyleDefault MenuActionItemStyle = 1
+	MenuActionItemStyleDanger  MenuActionItemStyle = 2
+	// MenuActionItemStyleLink items navigate to URL and send no interaction.
+	MenuActionItemStyleLink MenuActionItemStyle = 3
+)
+
+// MenuActionItem is a single action of an OverflowMenu.
+type MenuActionItem struct {
+	ID          int                 `json:"id,omitempty"`
+	CustomID    string              `json:"custom_id,omitempty"`
+	Label       string              `json:"label"`
+	Style       MenuActionItemStyle `json:"style,omitempty"`
+	Description string              `json:"description,omitempty"`
+	URL         string              `json:"url,omitempty"`
+	Emoji       *ComponentEmoji     `json:"emoji,omitempty"`
+	Disabled    bool                `json:"disabled,omitempty"`
+}
+
+// MarshalJSON is a method for marshaling MenuActionItem to a JSON object.
+func (m MenuActionItem) MarshalJSON() ([]byte, error) {
+	type menuActionItem MenuActionItem
+
+	return json.Marshal(struct {
+		menuActionItem
+		Type ComponentType `json:"type"`
+	}{
+		menuActionItem: menuActionItem(m),
+		Type:           m.Type(),
+	})
+}
+
+// Type is a method to get the type of a component.
+func (MenuActionItem) Type() ComponentType {
+	return MenuActionItemComponent
+}
+
+// OverflowMenuGroup is a group of menu action items with an optional header.
+type OverflowMenuGroup struct {
+	Label      string           `json:"label,omitempty"`
+	Components []MenuActionItem `json:"components"`
+}
+
+// OverflowMenu is displayed as a button that opens a menu of action items.
+type OverflowMenu struct {
+	ID     int                 `json:"id,omitempty"`
+	Groups []OverflowMenuGroup `json:"groups"`
+}
+
+// MarshalJSON is a method for marshaling OverflowMenu to a JSON object.
+func (o OverflowMenu) MarshalJSON() ([]byte, error) {
+	type overflowMenu OverflowMenu
+
+	return json.Marshal(struct {
+		overflowMenu
+		Type ComponentType `json:"type"`
+	}{
+		overflowMenu: overflowMenu(o),
+		Type:         o.Type(),
+	})
+}
+
+// Type is a method to get the type of a component.
+func (OverflowMenu) Type() ComponentType {
+	return OverflowMenuComponent
+}
+
+// IsInteractive is a method to assert the component as interactive.
+func (OverflowMenu) IsInteractive() bool {
+	return true
+}
+
+func (OverflowMenu) IsAllowedInLabel() bool {
+	return false
+}
+
+// IsAccessory is a method to assert the component as an accessory.
+func (OverflowMenu) IsAccessory() bool {
+	return true
+}
+
+// ColorPicker is a modal input for choosing an RGB color.
+type ColorPicker struct {
+	ID       int    `json:"id,omitempty"`
+	CustomID string `json:"custom_id"`
+	Required *bool  `json:"required,omitempty"`
+	Default  *int   `json:"default,omitempty"`
+	// Value is only filled on modal submit, nil when the picker is optional and left empty.
+	Value *int `json:"value,omitempty"`
+}
+
+// MarshalJSON is a method for marshaling ColorPicker to a JSON object.
+func (c ColorPicker) MarshalJSON() ([]byte, error) {
+	type colorPicker ColorPicker
+
+	return json.Marshal(struct {
+		colorPicker
+		Type ComponentType `json:"type"`
+	}{
+		colorPicker: colorPicker(c),
+		Type:        c.Type(),
+	})
+}
+
+// Type is a method to get the type of a component.
+func (ColorPicker) Type() ComponentType {
+	return ColorPickerComponent
+}
+
+func (ColorPicker) IsInteractive() bool {
+	return true
+}
+
+func (ColorPicker) IsAllowedInLabel() bool {
 	return true
 }
