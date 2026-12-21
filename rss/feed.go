@@ -584,7 +584,7 @@ func claimItems(sub *models.RSSFeedSubscription, batch []*feedItem) ([]*feedItem
 	return claimedItems, claimed
 }
 
-// renderFeedContainer shows the feed's name and any mentions on top, then one block per item
+// renderFeedContainer shows the feed's name and any mentions on top, then one collapsible entry per item
 func renderFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, items []*feedItem) discordgo.Container {
 	container := discordgo.Container{AccentColor: 0x2b7cff}
 
@@ -594,14 +594,22 @@ func renderFeedContainer(sub *models.RSSFeedSubscription, feed *gofeed.Feed, ite
 	}
 	container.Components = append(container.Components, discordgo.TextDisplay{Content: header})
 
-	for i, item := range items {
-		if i > 0 {
-			container.Components = append(container.Components, discordgo.Separator{Spacing: discordgo.SeparatorSpacingSmall})
-		}
-		container.Components = append(container.Components, renderItem(item))
+	collapsible := discordgo.Collapsible{}
+	for _, item := range items {
+		collapsible.Items = append(collapsible.Items, renderCollapsibleItem(item, len(items) == 1))
 	}
+	container.Components = append(container.Components, collapsible)
 
 	return container
+}
+
+func renderCollapsibleItem(item *feedItem, expanded bool) discordgo.CollapsibleItem {
+	return discordgo.CollapsibleItem{
+		Label:       itemTitle(item, 100),
+		Description: itemAuthor(item.Item),
+		Expanded:    expanded,
+		Components:  []discordgo.TopLevelComponent{renderItem(item)},
+	}
 }
 
 func subscriptionMentions(sub *models.RSSFeedSubscription) string {
@@ -624,10 +632,7 @@ func feedSourceLine(sub *models.RSSFeedSubscription, feed *gofeed.Feed) string {
 // renderItem shows an item as its linked title, a short summary and when it was published, with its image
 // on the side when it has one
 func renderItem(item *feedItem) discordgo.TopLevelComponent {
-	title := cleanFeedText(item.Title, 200)
-	if title == "" {
-		title = "Untitled"
-	}
+	title := itemTitle(item, 200)
 
 	lines := []string{fmt.Sprintf("**[%s](%s)**", escapeLinkText(title), item.Link)}
 	if summary := cleanFeedText(item.Description, 200); summary != "" && summary != title {
@@ -656,6 +661,13 @@ func renderItem(item *feedItem) discordgo.TopLevelComponent {
 		Components: []discordgo.SectionComponentPart{text},
 		Accessory:  discordgo.Thumbnail{Media: discordgo.UnfurledMediaItem{URL: thumbURL}},
 	}
+}
+
+func itemTitle(item *feedItem, maxLen int) string {
+	if title := cleanFeedText(item.Title, maxLen); title != "" {
+		return title
+	}
+	return "Untitled"
 }
 
 func itemAuthor(item *gofeed.Item) string {

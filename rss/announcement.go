@@ -18,29 +18,31 @@ const DefaultAnnouncementMessage = `{{$header := print "-# " .FeedName}}
 {{with .Mentions}}{{$header = print . "\n" $header}}{{end}}
 {{$parts := componentBuilder "text" $header}}
 
-{{range $i, $post := .Feeds}}
-	{{if $i}}{{$parts.Add "separator" false}}{{end}}
-
-	{{$text := printf "**[%s](%s)**" $post.Title $post.Link}}
-	{{with $post.Description}}{{$text = print $text "\n" .}}{{end}}
+{{$items := cslice}}
+{{range .Feeds}}
+	{{$text := printf "**[%s](%s)**" .Title .Link}}
+	{{with .Description}}{{$text = print $text "\n" .}}{{end}}
 
 	{{$meta := cslice}}
-	{{with $post.Author}}{{$meta = $meta.Append .}}{{end}}
-	{{with $post.Published}}{{$meta = $meta.Append (printf "<t:%d:R>" .Unix)}}{{end}}
+	{{with .Author}}{{$meta = $meta.Append .}}{{end}}
+	{{with .Published}}{{$meta = $meta.Append (printf "<t:%d:R>" .Unix)}}{{end}}
 	{{with $meta}}{{$text = print $text "\n-# " (joinStr " · " .)}}{{end}}
 
-	{{if $post.Image}}
-		{{$parts.Add "section" (sdict "text" $text "thumbnail" (sdict "media" $post.Image))}}
-	{{else}}
-		{{$parts.Add "text" $text}}
-	{{end}}
+	{{$body := componentBuilder "text" $text}}
+	{{if .Image}}{{$body = componentBuilder "section" (sdict "text" $text "thumbnail" (sdict "media" .Image))}}{{end}}
+
+	{{$item := sdict "label" .ShortTitle "components" $body "expanded" (eq (len $.Feeds) 1)}}
+	{{with .Author}}{{$item.Set "description" .}}{{end}}
+	{{$items = $items.Append $item}}
 {{end}}
+{{$parts.Add "collapsible" (sdict "items" $items)}}
 
 {{sendMessageNoEscape nil (componentBuilder "container" (sdict "color" 0x2b7cff "components" $parts))}}`
 
 // FeedPost is one published feed item as custom announcement templates see it
 type FeedPost struct {
 	Title       string     `json:"title"`
+	ShortTitle  string     `json:"short_title"`
 	Link        string     `json:"link"`
 	Description string     `json:"description"`
 	Author      string     `json:"author"`
@@ -87,10 +89,7 @@ func newCustomAnnouncement(sub *models.RSSFeedSubscription, feed *gofeed.Feed, i
 }
 
 func newFeedPost(item *feedItem) *FeedPost {
-	title := cleanFeedText(item.Title, 200)
-	if title == "" {
-		title = "Untitled"
-	}
+	title := itemTitle(item, 200)
 
 	description := cleanFeedText(item.Description, 200)
 	if description == title {
@@ -104,6 +103,7 @@ func newFeedPost(item *feedItem) *FeedPost {
 
 	return &FeedPost{
 		Title:       escapeLinkText(title),
+		ShortTitle:  itemTitle(item, 100),
 		Link:        item.Link,
 		Description: description,
 		Author:      itemAuthor(item.Item),

@@ -80,31 +80,37 @@ func runPremium(data *dcmd.Data) (any, error) {
 		return "Failed fetching premium slots", err
 	}
 
-	embed := &discordgo.MessageEmbed{Color: premiumAccentGold}
-	if premiumSlots == 0 {
-		embed.Title = "YAGPDB Premium"
-		embed.Description = fmt.Sprintf("<@%d> doesn't have any premium slots. Unlock higher limits and exclusive features for your servers.", userID)
-	} else {
-		embed.Title = "YAGPDB Premium"
-		embed.Color = premiumAccentActive
-		embed.Description = fmt.Sprintf("<@%d> has **%d** premium slot(s).", userID, premiumSlots)
+	accent := premiumAccentGold
+	description := fmt.Sprintf("<@%d> doesn't have any premium slots. Unlock higher limits and exclusive features for your servers.", userID)
+	if premiumSlots > 0 {
+		accent = premiumAccentActive
+		description = fmt.Sprintf("<@%d> has **%d** premium slot(s).", userID, premiumSlots)
 	}
 
 	return &discordgo.MessageSend{
-		Embeds: []*discordgo.MessageEmbed{embed},
-		Components: []discordgo.TopLevelComponent{
-			premiumActionsRow(discordStoreURL, patreonURL, perksURL, manageURL),
-		},
-		Flags: discordgo.MessageFlagsEphemeral,
+		Components: []discordgo.TopLevelComponent{discordgo.Container{
+			AccentColor: accent,
+			Components: []discordgo.TopLevelComponent{
+				discordgo.TextDisplay{Content: "## YAGPDB Premium\n" + description},
+				premiumActionsRow(premiumSlots > 0, discordStoreURL, patreonURL, perksURL, manageURL),
+			},
+		}},
+		Flags: discordgo.MessageFlagsEphemeral | discordgo.MessageFlagsIsComponentsV2,
 	}, nil
 }
 
-func premiumActionsRow(discordURL, patreonURL, perksURL, manageURL string) discordgo.ActionsRow {
+func premiumActionsRow(hasPremium bool, discordURL, patreonURL, perksURL, manageURL string) discordgo.ActionsRow {
+	if !hasPremium {
+		return discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{
+			discordgo.Button{Style: discordgo.LinkButton, Label: "Get on Discord", URL: discordURL},
+			discordgo.Button{Style: discordgo.LinkButton, Label: "Get on Patreon", URL: patreonURL},
+			discordgo.Button{Style: discordgo.LinkButton, Label: "Premium Perks", URL: perksURL},
+		}}
+	}
+
 	return discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{
-		discordgo.Button{Style: discordgo.LinkButton, Label: "Get on Discord", URL: discordURL},
-		discordgo.Button{Style: discordgo.LinkButton, Label: "Get on Patreon", URL: patreonURL},
-		discordgo.Button{Style: discordgo.LinkButton, Label: "Premium Perks", URL: perksURL},
 		discordgo.Button{Style: discordgo.LinkButton, Label: "Manage Premium", URL: manageURL},
+		discordgo.Button{Style: discordgo.LinkButton, Label: "Upgrade", URL: perksURL},
 	}}
 }
 

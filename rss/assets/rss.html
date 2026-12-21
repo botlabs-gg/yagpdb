@@ -89,7 +89,7 @@
                         The message is a <a href="https://help.yagpdb.xyz/docs/custom-commands/" target="_blank">custom command template</a> that runs once for every message the feed posts, with up to {{.PostsPerMessage}} new posts at a time. The default rebuilds the standard feed message with a component builder, so it's a good place to start. Text the template outputs is posted as a plain message, and nothing is posted when it outputs nothing.
                     </p>
                     <ul class="help-block" style="list-style-type: none; margin: 0; padding: 0;">
-                        <li><code>{{"{{.Feeds}}"}}</code> - The new posts, oldest first. Each has <code>.Title</code>, <code>.Link</code>, <code>.Description</code>, <code>.Author</code>, <code>.Image</code>, <code>.Categories</code> and <code>.Published</code>, any of which can be empty.</li>
+                        <li><code>{{"{{.Feeds}}"}}</code> - The new posts, oldest first. Each has <code>.Title</code>, <code>.ShortTitle</code> (the plain title cut to 100 characters, for collapsible labels), <code>.Link</code>, <code>.Description</code>, <code>.Author</code>, <code>.Image</code>, <code>.Categories</code> and <code>.Published</code>, any of which can be empty.</li>
                         <li><code>{{"{{.FeedName}}"}}</code> - The feed's name, or its domain when it has none.</li>
                         <li><code>{{"{{.FeedLink}}"}}</code> - The feed's website, can be empty.</li>
                         <li><code>{{"{{.FeedURL}}"}}</code> - The feed URL you added.</li>
