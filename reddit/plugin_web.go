@@ -140,7 +140,7 @@ func nsfwChannelWarning(guild *dstate.GuildSet, channelID int64, nsfwMode int) *
 		return nil
 	}
 
-	return web.WarningAlert("NSFW posts are only posted in age-restricted channels, so this feed won't post anything until its channel is age-restricted.")
+	return web.WarningAlert("This channel isn't age-restricted, so this feed's NSFW posts will only show a link to Reddit with their content redacted. Mark the channel age-restricted to see them in full.")
 }
 
 var (

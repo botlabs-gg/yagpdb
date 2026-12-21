@@ -272,13 +272,22 @@ func (p *PostHandlerImpl) handlePost(post *reddit.Link, filterGuild int64) error
 			},
 		}
 
-		if item.UseEmbeds {
+		switch {
+		case item.RedactNSFW && item.UseEmbeds:
+			qm.MessageSend = &discordgo.MessageSend{
+				Components:      createRedactedComponents(post),
+				Flags:           discordgo.MessageFlagsIsComponentsV2,
+				AllowedMentions: discordgo.AllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+			}
+		case item.RedactNSFW:
+			qm.MessageStr = createRedactedPlainMessage(post)
+		case item.UseEmbeds:
 			qm.MessageSend = &discordgo.MessageSend{
 				Components:      createPostComponents(post, item.SpoilersEnabled, p.Slow),
 				Flags:           discordgo.MessageFlagsIsComponentsV2,
 				AllowedMentions: discordgo.AllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 			}
-		} else {
+		default:
 			qm.MessageStr = createPlainMessage(post, item.SpoilersEnabled, p.Slow)
 		}
 
@@ -291,8 +300,14 @@ func (p *PostHandlerImpl) handlePost(post *reddit.Link, filterGuild int64) error
 	return nil
 }
 
-func (p *PostHandlerImpl) FilterFeeds(feeds []*models.RedditFeed, post *reddit.Link) []*models.RedditFeed {
-	filteredItems := make([]*models.RedditFeed, 0, len(feeds))
+// matchedFeed is a feed a post goes to. RedactNSFW is set for an NSFW post in a channel that isn't age restricted.
+type matchedFeed struct {
+	*models.RedditFeed
+	RedactNSFW bool
+}
+
+func (p *PostHandlerImpl) FilterFeeds(feeds []*models.RedditFeed, post *reddit.Link) []matchedFeed {
+	filteredItems := make([]matchedFeed, 0, len(feeds))
 
 	limit := confMaxPostsHourFast.GetInt()
 	if p.Slow {
@@ -322,9 +337,13 @@ OUTER:
 			continue
 		}
 
-		// NSFW posts only go to age restricted channels, whatever the feed is set to
-		if post.Over18 && !channelIsNSFW(c) {
-			continue
+		redact := false
+		if post.Over18 {
+			restricted, reachable := channelAgeRestricted(c)
+			if !reachable {
+				continue
+			}
+			redact = !restricted
 		}
 
 		// Checked last, so posts the feed skips don't use up its hourly limit
@@ -332,7 +351,7 @@ OUTER:
 			continue
 		}
 
-		filteredItems = append(filteredItems, c)
+		filteredItems = append(filteredItems, matchedFeed{RedditFeed: c, RedactNSFW: redact})
 	}
 
 	return filteredItems
@@ -412,23 +431,23 @@ var nsfwChannelCache = common.CacheSet.RegisterSlot("reddit_nsfw_channel", func(
 	return channel.NSFW, nil
 }, int64(0))
 
-// channelIsNSFW looks the channel up through the api, as the feed doesn't run with the bot's state. A
-// failed lookup counts as not age restricted, so an NSFW post is skipped rather than posted somewhere it
-// shouldn't be. A feed whose channel is gone or out of reach is disabled, as sending to it would be.
-var channelIsNSFW = func(feed *models.RedditFeed) bool {
+// channelAgeRestricted looks the channel up through the api, as the feed doesn't run with the bot's state. A
+// failed lookup counts as not age restricted, so the post is redacted rather than posted somewhere it shouldn't
+// be. A feed whose channel is gone or out of reach is disabled and reported unreachable, as sending to it would.
+var channelAgeRestricted = func(feed *models.RedditFeed) (restricted, reachable bool) {
 	nsfw, err := nsfwChannelCache.Get(feed.ChannelID)
 	if err == nil {
-		return nsfw.(bool)
+		return nsfw.(bool), true
 	}
 
 	if channelUnreachable(err) {
 		logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("feed_id", feed.ID).Warn("disabling reddit feed, channel is gone or out of reach")
 		disableFeed(feed)
-		return false
+		return false, false
 	}
 
 	logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("channel_id", feed.ChannelID).Warn("failed checking if reddit feed channel is age restricted")
-	return false
+	return false, true
 }
 
 func channelUnreachable(err error) bool {

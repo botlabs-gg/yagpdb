@@ -14,10 +14,32 @@ import (
 )
 
 const (
-	redditAccentColor = 0xff4500
-	maxBodyLength     = 300
-	maxGalleryItems   = 10
+	selfPostAccentColor = 0xc3fc7e
+	linkPostAccentColor = 0x718aed
+	redactedAccentColor = 0x99aab5
+	maxBodyLength       = 300
+	maxGalleryItems     = 10
+	nsfwRedactedNotice  = "NSFW post content redacted because this channel is not age-restricted."
 )
+
+// createRedactedPlainMessage stands in for an NSFW post in a channel that isn't age restricted. The title is
+// left out too, as it can be as explicit as the post.
+func createRedactedPlainMessage(post *reddit.Link) string {
+	return fmt.Sprintf("**r/[%s](<%s>)**: %s\n<%s>", post.Subreddit, subredditURL(post.Subreddit), nsfwRedactedNotice, postURL(post))
+}
+
+func createRedactedComponents(post *reddit.Link) []discordgo.TopLevelComponent {
+	return []discordgo.TopLevelComponent{discordgo.Container{
+		AccentColor: redactedAccentColor,
+		Components: []discordgo.TopLevelComponent{
+			discordgo.TextDisplay{Content: "-# " + postHeader(post)},
+			discordgo.TextDisplay{Content: nsfwRedactedNotice},
+			discordgo.ActionsRow{Components: []discordgo.InteractiveComponent{
+				discordgo.Button{Style: discordgo.LinkButton, Label: "View on Reddit", URL: postURL(post)},
+			}},
+		},
+	}}
+}
 
 // createPlainMessage is the message for feeds set to plain text.
 func createPlainMessage(post *reddit.Link, allowSpoilers, slow bool) string {
@@ -75,9 +97,11 @@ func createPostComponents(post *reddit.Link, allowSpoilers, slow bool) []discord
 		content = parent
 	}
 	hideSpoiler := allowSpoilers && (post.Spoiler || content.Spoiler)
-	hideImages := hideSpoiler || post.Over18
 
-	container := discordgo.Container{AccentColor: redditAccentColor}
+	container := discordgo.Container{AccentColor: linkPostAccentColor}
+	if content.IsSelf {
+		container.AccentColor = selfPostAccentColor
+	}
 	container.Components = append(container.Components, discordgo.TextDisplay{Content: "-# " + postHeader(post)})
 
 	text := postText(post, content, allowSpoilers, hideSpoiler)
@@ -90,7 +114,7 @@ func createPostComponents(post *reddit.Link, allowSpoilers, slow bool) []discord
 	if thumbnail != "" {
 		container.Components = append(container.Components, discordgo.Section{
 			Components: []discordgo.SectionComponentPart{discordgo.TextDisplay{Content: text}},
-			Accessory:  discordgo.Thumbnail{Media: discordgo.UnfurledMediaItem{URL: thumbnail}, Spoiler: hideImages},
+			Accessory:  discordgo.Thumbnail{Media: discordgo.UnfurledMediaItem{URL: thumbnail}, Spoiler: hideSpoiler},
 		})
 	} else {
 		container.Components = append(container.Components, discordgo.TextDisplay{Content: text})
@@ -99,9 +123,9 @@ func createPostComponents(post *reddit.Link, allowSpoilers, slow bool) []discord
 	if len(images) > 0 {
 		gallery := discordgo.MediaGallery{}
 		for _, image := range images {
-			item := discordgo.MediaGalleryItem{Media: discordgo.UnfurledMediaItem{URL: image.url}, Spoiler: hideImages}
+			item := discordgo.MediaGalleryItem{Media: discordgo.UnfurledMediaItem{URL: image.url}, Spoiler: hideSpoiler}
 			// A caption is shown without revealing its image, so a hidden image keeps its caption hidden too
-			if !hideImages {
+			if !hideSpoiler {
 				item.Description = common.CutStringShort(image.caption, 1000)
 			}
 			gallery.Items = append(gallery.Items, item)

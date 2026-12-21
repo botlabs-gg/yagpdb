@@ -29,7 +29,7 @@ func TestLinkPostWithPreview(t *testing.T) {
 	}
 
 	container := renderedContainer(t, post, true, true)
-	if container.AccentColor != redditAccentColor {
+	if container.AccentColor != linkPostAccentColor {
 		t.Errorf("unexpected accent color %x", container.AccentColor)
 	}
 
@@ -107,12 +107,19 @@ func TestSelfPostSpoiler(t *testing.T) {
 	}
 }
 
-func TestNSFWImagesAreHidden(t *testing.T) {
+// A full NSFW post only goes to age restricted channels, so its images aren't blurred unless it's a spoiler.
+func TestNSFWImagesAreShownUnlessSpoiler(t *testing.T) {
 	post := &reddit.Link{ID: "n", Subreddit: "x", Author: "a", Title: "t", Over18: true, URL: "https://i.redd.it/n.png", PostHint: "image"}
 
-	gallery := renderedContainer(t, post, false, false).Components[2].(discordgo.MediaGallery)
+	gallery := renderedContainer(t, post, true, false).Components[2].(discordgo.MediaGallery)
+	if gallery.Items[0].Spoiler {
+		t.Error("expected NSFW images to be shown")
+	}
+
+	post.Spoiler = true
+	gallery = renderedContainer(t, post, true, false).Components[2].(discordgo.MediaGallery)
 	if !gallery.Items[0].Spoiler {
-		t.Error("expected NSFW images to be hidden")
+		t.Error("expected NSFW spoiler images to be hidden")
 	}
 }
 
@@ -152,16 +159,52 @@ func TestFilteredPostsDontUseTheHourlyLimit(t *testing.T) {
 	}
 }
 
-func TestNSFWPostsNeedAnAgeRestrictedChannel(t *testing.T) {
-	original := channelIsNSFW
-	t.Cleanup(func() { channelIsNSFW = original })
-	channelIsNSFW = func(feed *models.RedditFeed) bool { return feed.ChannelID == 2 }
+func TestNSFWPostsAreRedactedOutsideAgeRestrictedChannels(t *testing.T) {
+	original := channelAgeRestricted
+	t.Cleanup(func() { channelAgeRestricted = original })
+	channelAgeRestricted = func(feed *models.RedditFeed) (bool, bool) { return feed.ChannelID == 2, feed.ChannelID != 3 }
 	setFastHourlyLimit(t, 10)
 
 	handler := &PostHandlerImpl{ratelimiter: NewRatelimiter()}
-	got := handler.FilterFeeds(models.RedditFeedSlice{testFeed(1), testFeed(2)}, &reddit.Link{Over18: true})
-	if len(got) != 1 || got[0].ChannelID != 2 {
-		t.Errorf("expected only the age restricted channel, got %d feeds", len(got))
+	got := handler.FilterFeeds(models.RedditFeedSlice{testFeed(1), testFeed(2), testFeed(3)}, &reddit.Link{Over18: true})
+	if len(got) != 2 || got[0].ChannelID != 1 || !got[0].RedactNSFW || got[1].ChannelID != 2 || got[1].RedactNSFW {
+		t.Errorf("expected channel 1 redacted, channel 2 in full and channel 3 skipped, got %+v", got)
+	}
+
+	got = handler.FilterFeeds(models.RedditFeedSlice{testFeed(1)}, &reddit.Link{})
+	if len(got) != 1 || got[0].RedactNSFW {
+		t.Error("expected a non NSFW post in full")
+	}
+}
+
+func TestRedactedPost(t *testing.T) {
+	post := &reddit.Link{ID: "abc", Subreddit: "pics", Author: "ann", Title: "explicit title", Selftext: "explicit body", URL: "https://example.com/x.jpg", Over18: true}
+
+	plain := createRedactedPlainMessage(post)
+	container := createRedactedComponents(post)[0].(discordgo.Container)
+	text := container.Components[0].(discordgo.TextDisplay).Content + container.Components[1].(discordgo.TextDisplay).Content
+	for _, rendered := range []string{plain, text} {
+		if strings.Contains(rendered, "explicit") || strings.Contains(rendered, "example.com") {
+			t.Errorf("expected the post's content left out, got %q", rendered)
+		}
+		if !strings.Contains(rendered, nsfwRedactedNotice) {
+			t.Errorf("expected the redacted notice in %q", rendered)
+		}
+	}
+	if !strings.Contains(plain, "<https://redd.it/abc>") {
+		t.Errorf("expected a link to the post in %q", plain)
+	}
+	button := container.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.Button)
+	if button.URL != "https://redd.it/abc" {
+		t.Errorf("unexpected button %+v", button)
+	}
+}
+
+func TestAccentColorFollowsPostType(t *testing.T) {
+	self := renderedContainer(t, &reddit.Link{ID: "a", Subreddit: "x", Title: "t", IsSelf: true, Selftext: "body"}, false, false)
+	link := renderedContainer(t, &reddit.Link{ID: "b", Subreddit: "x", Title: "t", URL: "https://example.com"}, false, false)
+	if self.AccentColor != selfPostAccentColor || link.AccentColor != linkPostAccentColor {
+		t.Errorf("unexpected accent colors %x and %x", self.AccentColor, link.AccentColor)
 	}
 }
 
