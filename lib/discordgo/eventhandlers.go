@@ -54,6 +54,15 @@ const (
 	guildSoundboardSoundCreateEventType          = "GUILD_SOUNDBOARD_SOUND_CREATE"
 	guildSoundboardSoundDeleteEventType          = "GUILD_SOUNDBOARD_SOUND_DELETE"
 	guildSoundboardSoundsUpdateEventType         = "GUILD_SOUNDBOARD_SOUNDS_UPDATE"
+	guildSoundboardSoundUpdateEventType          = "GUILD_SOUNDBOARD_SOUND_UPDATE"
+	soundboardSoundsEventType                    = "SOUNDBOARD_SOUNDS"
+	channelInfoEventType                         = "CHANNEL_INFO"
+	integrationCreateEventType                   = "INTEGRATION_CREATE"
+	integrationUpdateEventType                   = "INTEGRATION_UPDATE"
+	integrationDeleteEventType                   = "INTEGRATION_DELETE"
+	messagePollVoteAddEventType                  = "MESSAGE_POLL_VOTE_ADD"
+	messagePollVoteRemoveEventType               = "MESSAGE_POLL_VOTE_REMOVE"
+	rateLimitedEventType                         = "RATE_LIMITED"
 	guildJoinRequestCreateEventType              = "GUILD_JOIN_REQUEST_CREATE"
 	giftCodeUpdateEventType                      = "GIFT_CODE_UPDATE"
 	interactionCreateEventType                   = "INTERACTION_CREATE"
@@ -1900,6 +1909,186 @@ func (eh webhooksUpdateEventHandler) Handle(s *Session, i any) {
 	}
 }
 
+// guildSoundboardSoundUpdateEventHandler is an event handler for GuildSoundboardSoundUpdate events.
+type guildSoundboardSoundUpdateEventHandler func(*Session, *GuildSoundboardSoundUpdate)
+
+// Type returns the event type for GuildSoundboardSoundUpdate events.
+func (eh guildSoundboardSoundUpdateEventHandler) Type() string {
+	return guildSoundboardSoundUpdateEventType
+}
+
+// New returns a new instance of GuildSoundboardSoundUpdate.
+func (eh guildSoundboardSoundUpdateEventHandler) New() any {
+	return &GuildSoundboardSoundUpdate{}
+}
+
+// Handle is the handler for GuildSoundboardSoundUpdate events.
+func (eh guildSoundboardSoundUpdateEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*GuildSoundboardSoundUpdate); ok {
+		eh(s, t)
+	}
+}
+
+// soundboardSoundsEventHandler is an event handler for SoundboardSounds events.
+type soundboardSoundsEventHandler func(*Session, *SoundboardSounds)
+
+// Type returns the event type for SoundboardSounds events.
+func (eh soundboardSoundsEventHandler) Type() string {
+	return soundboardSoundsEventType
+}
+
+// New returns a new instance of SoundboardSounds.
+func (eh soundboardSoundsEventHandler) New() any {
+	return &SoundboardSounds{}
+}
+
+// Handle is the handler for SoundboardSounds events.
+func (eh soundboardSoundsEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*SoundboardSounds); ok {
+		eh(s, t)
+	}
+}
+
+// channelInfoEventHandler is an event handler for ChannelInfo events.
+type channelInfoEventHandler func(*Session, *ChannelInfo)
+
+// Type returns the event type for ChannelInfo events.
+func (eh channelInfoEventHandler) Type() string {
+	return channelInfoEventType
+}
+
+// New returns a new instance of ChannelInfo.
+func (eh channelInfoEventHandler) New() any {
+	return &ChannelInfo{}
+}
+
+// Handle is the handler for ChannelInfo events.
+func (eh channelInfoEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*ChannelInfo); ok {
+		eh(s, t)
+	}
+}
+
+// integrationCreateEventHandler is an event handler for IntegrationCreate events.
+type integrationCreateEventHandler func(*Session, *IntegrationCreate)
+
+// Type returns the event type for IntegrationCreate events.
+func (eh integrationCreateEventHandler) Type() string {
+	return integrationCreateEventType
+}
+
+// New returns a new instance of IntegrationCreate.
+func (eh integrationCreateEventHandler) New() any {
+	return &IntegrationCreate{}
+}
+
+// Handle is the handler for IntegrationCreate events.
+func (eh integrationCreateEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*IntegrationCreate); ok {
+		eh(s, t)
+	}
+}
+
+// integrationUpdateEventHandler is an event handler for IntegrationUpdate events.
+type integrationUpdateEventHandler func(*Session, *IntegrationUpdate)
+
+// Type returns the event type for IntegrationUpdate events.
+func (eh integrationUpdateEventHandler) Type() string {
+	return integrationUpdateEventType
+}
+
+// New returns a new instance of IntegrationUpdate.
+func (eh integrationUpdateEventHandler) New() any {
+	return &IntegrationUpdate{}
+}
+
+// Handle is the handler for IntegrationUpdate events.
+func (eh integrationUpdateEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*IntegrationUpdate); ok {
+		eh(s, t)
+	}
+}
+
+// integrationDeleteEventHandler is an event handler for IntegrationDelete events.
+type integrationDeleteEventHandler func(*Session, *IntegrationDelete)
+
+// Type returns the event type for IntegrationDelete events.
+func (eh integrationDeleteEventHandler) Type() string {
+	return integrationDeleteEventType
+}
+
+// New returns a new instance of IntegrationDelete.
+func (eh integrationDeleteEventHandler) New() any {
+	return &IntegrationDelete{}
+}
+
+// Handle is the handler for IntegrationDelete events.
+func (eh integrationDeleteEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*IntegrationDelete); ok {
+		eh(s, t)
+	}
+}
+
+// messagePollVoteAddEventHandler is an event handler for MessagePollVoteAdd events.
+type messagePollVoteAddEventHandler func(*Session, *MessagePollVoteAdd)
+
+// Type returns the event type for MessagePollVoteAdd events.
+func (eh messagePollVoteAddEventHandler) Type() string {
+	return messagePollVoteAddEventType
+}
+
+// New returns a new instance of MessagePollVoteAdd.
+func (eh messagePollVoteAddEventHandler) New() any {
+	return &MessagePollVoteAdd{}
+}
+
+// Handle is the handler for MessagePollVoteAdd events.
+func (eh messagePollVoteAddEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*MessagePollVoteAdd); ok {
+		eh(s, t)
+	}
+}
+
+// messagePollVoteRemoveEventHandler is an event handler for MessagePollVoteRemove events.
+type messagePollVoteRemoveEventHandler func(*Session, *MessagePollVoteRemove)
+
+// Type returns the event type for MessagePollVoteRemove events.
+func (eh messagePollVoteRemoveEventHandler) Type() string {
+	return messagePollVoteRemoveEventType
+}
+
+// New returns a new instance of MessagePollVoteRemove.
+func (eh messagePollVoteRemoveEventHandler) New() any {
+	return &MessagePollVoteRemove{}
+}
+
+// Handle is the handler for MessagePollVoteRemove events.
+func (eh messagePollVoteRemoveEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*MessagePollVoteRemove); ok {
+		eh(s, t)
+	}
+}
+
+// rateLimitedEventHandler is an event handler for RateLimited events.
+type rateLimitedEventHandler func(*Session, *RateLimited)
+
+// Type returns the event type for RateLimited events.
+func (eh rateLimitedEventHandler) Type() string {
+	return rateLimitedEventType
+}
+
+// New returns a new instance of RateLimited.
+func (eh rateLimitedEventHandler) New() any {
+	return &RateLimited{}
+}
+
+// Handle is the handler for RateLimited events.
+func (eh rateLimitedEventHandler) Handle(s *Session, i any) {
+	if t, ok := i.(*RateLimited); ok {
+		eh(s, t)
+	}
+}
+
 func handlerForInterface(handler any) EventHandler {
 	switch v := handler.(type) {
 	case func(*Session, any):
@@ -1990,6 +2179,24 @@ func handlerForInterface(handler any) EventHandler {
 		return guildSoundboardSoundDeleteEventHandler(v)
 	case func(*Session, *GuildSoundboardSoundsUpdate):
 		return guildSoundboardSoundsUpdateEventHandler(v)
+	case func(*Session, *GuildSoundboardSoundUpdate):
+		return guildSoundboardSoundUpdateEventHandler(v)
+	case func(*Session, *SoundboardSounds):
+		return soundboardSoundsEventHandler(v)
+	case func(*Session, *ChannelInfo):
+		return channelInfoEventHandler(v)
+	case func(*Session, *IntegrationCreate):
+		return integrationCreateEventHandler(v)
+	case func(*Session, *IntegrationUpdate):
+		return integrationUpdateEventHandler(v)
+	case func(*Session, *IntegrationDelete):
+		return integrationDeleteEventHandler(v)
+	case func(*Session, *MessagePollVoteAdd):
+		return messagePollVoteAddEventHandler(v)
+	case func(*Session, *MessagePollVoteRemove):
+		return messagePollVoteRemoveEventHandler(v)
+	case func(*Session, *RateLimited):
+		return rateLimitedEventHandler(v)
 	case func(*Session, *GiftCodeUpdate):
 		return giftCodeUpdateEventHandler(v)
 	case func(*Session, *GuildScheduledEventCreate):
@@ -2132,6 +2339,15 @@ func init() {
 	registerInterfaceProvider(guildSoundboardSoundCreateEventHandler(nil))
 	registerInterfaceProvider(guildSoundboardSoundDeleteEventHandler(nil))
 	registerInterfaceProvider(guildSoundboardSoundsUpdateEventHandler(nil))
+	registerInterfaceProvider(guildSoundboardSoundUpdateEventHandler(nil))
+	registerInterfaceProvider(soundboardSoundsEventHandler(nil))
+	registerInterfaceProvider(channelInfoEventHandler(nil))
+	registerInterfaceProvider(integrationCreateEventHandler(nil))
+	registerInterfaceProvider(integrationUpdateEventHandler(nil))
+	registerInterfaceProvider(integrationDeleteEventHandler(nil))
+	registerInterfaceProvider(messagePollVoteAddEventHandler(nil))
+	registerInterfaceProvider(messagePollVoteRemoveEventHandler(nil))
+	registerInterfaceProvider(rateLimitedEventHandler(nil))
 	registerInterfaceProvider(giftCodeUpdateEventHandler(nil))
 	registerInterfaceProvider(guildScheduledEventCreateEventHandler(nil))
 	registerInterfaceProvider(guildScheduledEventDeleteEventHandler(nil))

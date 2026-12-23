@@ -57,6 +57,7 @@ func (p *Plugin) InitInternalAPIRoutes(muxer *goji.Mux) {
 	muxer.HandleFunc(pat.Get("/:guild/membercolors"), HandleGetMemberColors)
 	muxer.HandleFunc(pat.Get("/:guild/onlinecount"), HandleGetOnlineCount)
 	muxer.HandleFunc(pat.Get("/:guild/channelperms/:channel"), HandleChannelPermissions)
+	muxer.HandleFunc(pat.Get("/:guild/channel/:channel/agerestricted"), HandleChannelAgeRestricted)
 	muxer.HandleFunc(pat.Get("/node_status"), HandleNodeStatus)
 	muxer.HandleFunc(pat.Get("/shard_sessions"), HandleGetShardSessions)
 	muxer.HandleFunc(pat.Post("/shard/:shard/reconnect"), HandleReconnectShard)
@@ -207,6 +208,35 @@ func HandleChannelPermissions(w http.ResponseWriter, r *http.Request) {
 	}
 
 	internalapi.ServeJson(w, r, perms)
+}
+
+func HandleChannelAgeRestricted(w http.ResponseWriter, r *http.Request) {
+	gId, _ := strconv.ParseInt(pat.Param(r, "guild"), 10, 64)
+	cId, _ := strconv.ParseInt(pat.Param(r, "channel"), 10, 64)
+
+	internalapi.ServeJson(w, r, channelAgeRestriction(bot.State.GetGuild(gId), cId))
+}
+
+// channelAgeRestriction reports Found false when the state can't answer, such as a guild that is still
+// unavailable after a reconnect or a channel the bot can't see, so the caller can ask discord instead.
+func channelAgeRestriction(gs *dstate.GuildSet, channelID int64) ChannelAgeRestriction {
+	if gs == nil || !gs.Available {
+		return ChannelAgeRestriction{}
+	}
+
+	cs := gs.GetChannelOrThread(channelID)
+	if cs == nil {
+		return ChannelAgeRestriction{}
+	}
+
+	restricted := cs.NSFW || gs.AgeRestricted()
+	if cs.Type.IsThread() {
+		if parent := gs.GetChannel(cs.ParentID); parent != nil && parent.NSFW {
+			restricted = true
+		}
+	}
+
+	return ChannelAgeRestriction{Found: true, Restricted: restricted}
 }
 
 func HandlePing(w http.ResponseWriter, r *http.Request) {

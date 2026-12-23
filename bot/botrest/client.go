@@ -77,6 +77,18 @@ func GetChannelPermissions(guildID, channelID int64) (perms int64, err error) {
 	return
 }
 
+type ChannelAgeRestriction struct {
+	Found      bool `json:"found"`
+	Restricted bool `json:"restricted"`
+}
+
+// GetChannelAgeRestricted asks the bot node running the guild's shard whether a channel is age restricted,
+// either itself or through its server.
+func GetChannelAgeRestricted(guildID, channelID int64) (r ChannelAgeRestriction, err error) {
+	err = internalapi.GetWithGuild(guildID, discordgo.StrID(guildID)+"/channel/"+discordgo.StrID(channelID)+"/agerestricted", &r)
+	return
+}
+
 func GetSessionInfo(addr string) (st []*shardSessionInfo, err error) {
 	err = internalapi.GetWithAddress(addr, "/shard_sessions", &st)
 	return

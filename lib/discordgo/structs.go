@@ -538,6 +538,15 @@ const (
 	MfaLevelElevated
 )
 
+type GuildNSFWLevel int
+
+const (
+	GuildNSFWLevelDefault GuildNSFWLevel = iota
+	GuildNSFWLevelExplicit
+	GuildNSFWLevelSafe
+	GuildNSFWLevelAgeRestricted
+)
+
 // A Guild holds all data related to a specific Discord Guild.  Guilds are also
 // sometimes referred to as Servers in the Discord client.
 type Guild struct {
@@ -642,6 +651,10 @@ type Guild struct {
 	// Required MFA level for the guild
 	MfaLevel MfaLevel `json:"mfa_level"`
 
+	// Whether the guild is age restricted, undocumented but sent by discord.
+	NSFW      bool           `json:"nsfw"`
+	NSFWLevel GuildNSFWLevel `json:"nsfw_level"`
+
 	// Whether or not the Server Widget is enabled
 	WidgetEnabled bool `json:"widget_enabled"`
 
@@ -654,6 +667,10 @@ type Guild struct {
 	ApproximateMemberCount   int    `json:"approximate_member_count"`
 	ApproximatePresenceCount int    `json:"approximate_presence_count"`
 	VanityURLCode            string `json:"vanity_url_code"`
+}
+
+func (g *Guild) AgeRestricted() bool {
+	return g.NSFW || g.NSFWLevel == GuildNSFWLevelAgeRestricted
 }
 
 func (g *Guild) GetGuildID() int64 {

@@ -226,6 +226,8 @@ func GuildStateFromDgo(guild *discordgo.Guild) *GuildState {
 		ExplicitContentFilter:       guild.ExplicitContentFilter,
 		Features:                    guild.Features,
 		MfaLevel:                    guild.MfaLevel,
+		NSFW:                        guild.NSFW,
+		NSFWLevel:                   guild.NSFWLevel,
 		WidgetEnabled:               guild.WidgetEnabled,
 		WidgetChannelID:             guild.WidgetChannelID,
 		SystemChannelID:             guild.SystemChannelID,

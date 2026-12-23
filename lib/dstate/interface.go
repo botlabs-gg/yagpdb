@@ -280,6 +280,10 @@ type GuildState struct {
 	// Required MFA level for the guild
 	MfaLevel discordgo.MfaLevel `json:"mfa_level"`
 
+	// Whether the guild is age restricted, undocumented but sent by discord.
+	NSFW      bool                     `json:"nsfw"`
+	NSFWLevel discordgo.GuildNSFWLevel `json:"nsfw_level"`
+
 	// Whether or not the Server Widget is enabled
 	WidgetEnabled bool `json:"widget_enabled"`
 
@@ -291,6 +295,10 @@ type GuildState struct {
 
 	// Contains the vanity url of a guild
 	VanityURLCode string `json:"vanity_url_code"`
+}
+
+func (g *GuildState) AgeRestricted() bool {
+	return g.NSFW || g.NSFWLevel == discordgo.GuildNSFWLevelAgeRestricted
 }
 
 type ChannelState struct {
