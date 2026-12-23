@@ -14,6 +14,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/commands"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
@@ -591,6 +592,8 @@ func (p *Plugin) handleInteractionCreate(evt *eventsystem.EventData) (retry bool
 	return false, nil
 }
 
+var panelLogKeyDisabledThreadedTickets = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "tickets_disabled_threaded", FormatString: "Turned off threaded tickets, because premium was removed from the server"})
+
 func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	ctx := context.Background()
 	config, err := models.FindTicketConfigG(ctx, guildID)
@@ -604,6 +607,8 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 		_, err := config.UpdateG(ctx, boil.Whitelist("use_threaded_tickets"))
 		if err != nil {
 			logger.WithError(err).WithField("guild", guildID).Error("failed disabling threaded tickets")
+		} else {
+			cplogs.AddBotEntry(guildID, panelLogKeyDisabledThreadedTickets)
 		}
 	}
 

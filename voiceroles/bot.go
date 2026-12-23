@@ -3,11 +3,13 @@ package voiceroles
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/voiceroles/models"
 	"github.com/volatiletech/sqlboiler/v4/boil"
@@ -105,11 +107,11 @@ func handleVoiceJoin(guildID int64, userID int64, channelID int64) (retry bool, 
 		switch code {
 		case discordgo.ErrCodeUnknownRole:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed adding voice role (role not found), deleting config")
-			DeleteVoiceRoles(ctx, config.GuildID, config.ID)
+			deleteVoiceRolesWithMissingRole(ctx, config)
 			return false, nil
 		case discordgo.ErrCodeMissingPermissions:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed adding voice role (permissions issue), disabling config")
-			DisableVoiceRoles(ctx, config.ID)
+			DisableVoiceRoles(ctx, config.ID, "the bot is missing permissions to give its role, it needs Manage Roles and a highest role above that role")
 			return false, nil
 		default:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed adding voice role (permissions issue)")
@@ -147,11 +149,11 @@ func handleVoiceLeave(guildID int64, userID int64, channelID int64) (retry bool,
 		switch code {
 		case discordgo.ErrCodeUnknownRole:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed removing voice role (role not found), deleting config")
-			DeleteVoiceRoles(ctx, config.GuildID, config.ID)
+			deleteVoiceRolesWithMissingRole(ctx, config)
 			return false, nil
 		case discordgo.ErrCodeMissingPermissions:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed removing voice role (permissions issue), disabling config")
-			DisableVoiceRoles(ctx, config.ID)
+			DisableVoiceRoles(ctx, config.ID, "the bot is missing permissions to remove its role, it needs Manage Roles and a highest role above that role")
 			return false, nil
 		default:
 			logger.WithError(err).WithField("guild", guildID).WithField("user", userID).WithField("role", config.RoleID).Warn("Failed removing voice role (permissions issue)")
@@ -217,8 +219,13 @@ func CreateVoiceRoles(ctx context.Context, guildID int64, channelID int64, roleI
 	return config, nil
 }
 
-// DisableVoiceRoles disables an existing voice role config
-func DisableVoiceRoles(ctx context.Context, id int64) error {
+var (
+	panelLogKeyDisabledVoiceRole = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "voiceroles_disabled", FormatString: "Disabled the voice role for channel %d, because %s"})
+	panelLogKeyDeletedVoiceRole  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "voiceroles_deleted", FormatString: "Deleted the voice role for channel %d, because its role was deleted"})
+)
+
+// DisableVoiceRoles disables an existing voice role config, reason is shown to server admins in the panel logs
+func DisableVoiceRoles(ctx context.Context, id int64, reason string) error {
 	config, err := models.FindVoiceRoleG(ctx, id)
 	if err == sql.ErrNoRows {
 		// No config for this channel, ignore
@@ -229,10 +236,25 @@ func DisableVoiceRoles(ctx context.Context, id int64) error {
 		return err
 	}
 
+	if !config.Enabled {
+		return nil
+	}
+
 	config.Enabled = false
 
 	_, err = config.UpdateG(ctx, boil.Infer())
+	if err == nil {
+		cplogs.AddBotEntry(config.GuildID, panelLogKeyDisabledVoiceRole, cplogs.IntParam(config.ChannelID), cplogs.StringParam(reason))
+	}
 	return err
+}
+
+func deleteVoiceRolesWithMissingRole(ctx context.Context, config *models.VoiceRole) {
+	if err := DeleteVoiceRoles(ctx, config.GuildID, config.ID); err != nil {
+		logger.WithError(err).WithField("guild", config.GuildID).WithField("role", config.RoleID).Error("Failed deleting voice role config with a deleted role")
+		return
+	}
+	cplogs.AddBotEntry(config.GuildID, panelLogKeyDeletedVoiceRole, cplogs.IntParam(config.ChannelID))
 }
 
 // findGuildVoiceRole finds a voice role config by id, only within the given guild.
@@ -275,7 +297,7 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	if len(configs) > MaxVoiceRoles {
 		excessConfigs := configs[MaxVoiceRoles:]
 		for _, config := range excessConfigs {
-			DisableVoiceRoles(ctx, config.ID)
+			DisableVoiceRoles(ctx, config.ID, fmt.Sprintf("premium was removed from the server and only %d voice roles are allowed for free", MaxVoiceRoles))
 		}
 	}
 

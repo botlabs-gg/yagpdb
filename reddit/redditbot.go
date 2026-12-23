@@ -442,7 +442,7 @@ var channelAgeRestricted = func(feed *models.RedditFeed) (restricted, reachable 
 
 	if channelUnreachable(err) {
 		logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("feed_id", feed.ID).Warn("disabling reddit feed, channel is gone or out of reach")
-		disableFeed(feed)
+		disableFeed(feed, mqueue.DisableReason(err))
 		return false, false
 	}
 

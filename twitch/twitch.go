@@ -6,6 +6,7 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/config"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/premium"
@@ -64,16 +65,32 @@ func RegisterPlugin() {
 
 var _ mqueue.PluginWithSourceDisabler = (*Plugin)(nil)
 
+var (
+	panelLogKeyDisabledChannelFeeds = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "twitch_disabled_channel_feeds", FormatString: "Disabled Twitch feeds posting in channel %d, because %s"})
+	panelLogKeyDisabledExcessFeeds  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "twitch_disabled_excess_feeds", FormatString: "Disabled %d Twitch feeds over the free limit, because premium was removed from the server"})
+	panelLogKeyDisabledAnnouncement = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "twitch_disabled_custom_announcement", FormatString: "Disabled the custom Twitch announcement, because premium was removed from the server"})
+)
+
 func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
-	p.DisableChannelFeeds(elem.ChannelID)
+	p.DisableChannelFeeds(elem.GuildID, elem.ChannelID, mqueue.DisableReason(err))
 }
 
-func (p *Plugin) DisableChannelFeeds(channelID int64) error {
-	_, err := models.TwitchChannelSubscriptions(models.TwitchChannelSubscriptionWhere.ChannelID.EQ(discordgo.StrID(channelID))).UpdateAllG(context.Background(), models.M{"enabled": false})
+// DisableChannelFeeds disables every feed posting in the channel, reason is shown to server admins in the panel logs
+func (p *Plugin) DisableChannelFeeds(guildID, channelID int64, reason string) error {
+	numDisabled, err := models.TwitchChannelSubscriptions(
+		models.TwitchChannelSubscriptionWhere.ChannelID.EQ(discordgo.StrID(channelID)),
+		models.TwitchChannelSubscriptionWhere.Enabled.EQ(true),
+	).UpdateAllG(context.Background(), models.M{"enabled": false})
 	if err != nil {
 		logger.WithError(err).WithField("channel", channelID).Error("failed disabling feeds in channel")
+		return err
 	}
-	return err
+
+	logger.WithField("guild", guildID).WithField("channel", channelID).Infof("disabled %d feeds in channel, because %s", numDisabled, reason)
+	if numDisabled > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledChannelFeeds, cplogs.IntParam(channelID), cplogs.StringParam(reason))
+	}
+	return nil
 }
 
 func (p *Plugin) DisableGuildFeeds(guildID int64) error {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/config"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
 	"github.com/botlabs-gg/yagpdb/v2/premium"
@@ -67,34 +68,30 @@ func RegisterPlugin() {
 
 var _ mqueue.PluginWithSourceDisabler = (*Plugin)(nil)
 
-// Remove feeds if they don't point to a proper channel
+var (
+	panelLogKeyDisabledChannelFeeds = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "youtube_disabled_channel_feeds", FormatString: "Disabled YouTube feeds posting in channel %d, because %s"})
+	panelLogKeyDisabledExcessFeeds  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "youtube_disabled_excess_feeds", FormatString: "Disabled %d YouTube feeds over the free limit, because premium was removed from the server"})
+)
+
 func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
-	p.DisableChannelFeeds(elem.ChannelID)
+	p.DisableChannelFeeds(elem.GuildID, elem.ChannelID, mqueue.DisableReason(err))
 }
 
-func (p *Plugin) DisableChannelFeeds(channelID int64) error {
+// DisableChannelFeeds disables every feed posting in the channel, reason is shown to server admins in the panel logs
+func (p *Plugin) DisableChannelFeeds(guildID, channelID int64, reason string) error {
 	numDisabled, err := models.YoutubeChannelSubscriptions(
 		models.YoutubeChannelSubscriptionWhere.ChannelID.EQ(discordgo.StrID(channelID)),
+		models.YoutubeChannelSubscriptionWhere.Enabled.EQ(true),
 	).UpdateAllG(context.Background(), models.M{"enabled": false})
 	if err != nil {
-		logger.WithError(err).WithField("channel", channelID).Error("failed removing feeds in nonexistent channel")
+		logger.WithError(err).WithField("channel", channelID).Error("failed disabling feeds in channel")
 		return err
 	}
 
-	logger.WithField("channel", channelID).Infof("disabled %d feeds in nonexistent channel", numDisabled)
-	return nil
-}
-
-func (p *Plugin) DisableGuildFeeds(guildID int64) error {
-	numDisabled, err := models.YoutubeChannelSubscriptions(
-		models.YoutubeChannelSubscriptionWhere.GuildID.EQ(discordgo.StrID(guildID)),
-	).UpdateAllG(context.Background(), models.M{"enabled": false})
-	if err != nil {
-		logger.WithError(err).WithField("guild", guildID).Error("failed removing feeds in nonexistent guild")
-		return err
+	logger.WithField("guild", guildID).WithField("channel", channelID).Infof("disabled %d feeds in channel, because %s", numDisabled, reason)
+	if numDisabled > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledChannelFeeds, cplogs.IntParam(channelID), cplogs.StringParam(reason))
 	}
-
-	logger.WithField("guild", guildID).Infof("disabled %d feeds in nonexistent guild", numDisabled)
 	return nil
 }
 

@@ -56,8 +56,8 @@ func (d *DiscordProcessor) ProcessItem(resp chan *workResult, wi *workItem) {
 	} else {
 		if onGuild, err := common.BotIsOnGuild(wi.Elem.GuildID); !onGuild && err == nil {
 			if source, ok := sources[wi.Elem.Source]; ok {
-				logger.WithError(err).Warnf("disabling feed item %s from %s to nonexistant guild", wi.Elem.SourceItemID, wi.Elem.Source)
-				source.DisableFeed(wi.Elem, err)
+				logger.Warnf("disabling feed item %s from %s to nonexistant guild", wi.Elem.SourceItemID, wi.Elem.Source)
+				source.DisableFeed(wi.Elem, ErrBotNotInGuild)
 			}
 
 			return
@@ -74,6 +74,35 @@ func (d *DiscordProcessor) ProcessItem(resp chan *workResult, wi *workItem) {
 	queueLogger.Warn("Non-discord related error when sending message, retrying. ", err)
 	time.Sleep(time.Second)
 
+}
+
+var ErrBotNotInGuild = errors.New("bot is not in the server")
+
+// DisableReason explains to server admins why a feed was disabled after sending to it failed
+func DisableReason(err error) string {
+	if errors.Is(err, ErrBotNotInGuild) {
+		return "the bot is no longer in the server"
+	}
+
+	code, _ := common.DiscordError(err)
+	switch code {
+	case discordgo.ErrCodeUnknownChannel:
+		return "the channel was deleted"
+	case discordgo.ErrCodeMissingAccess:
+		return "the bot can't view the channel"
+	case discordgo.ErrCodeMissingPermissions:
+		return "the bot is missing permissions to send messages in the channel"
+	case discordgo.ErrCodeCannotSendMessagesInVoiceChannel:
+		return "the channel is a voice channel"
+	case discordgo.ErrCodeUnknownWebhook:
+		return "the webhook used to post in the channel was deleted"
+	case 30007:
+		return "the channel has reached the maximum number of webhooks"
+	case 220001:
+		return "the channel is a forum channel"
+	}
+
+	return "sending a message to the channel failed"
 }
 
 var disableOnError = []int{
@@ -117,9 +146,12 @@ func trySendNormal(l *logrus.Entry, elem *QueuedElement) (err error) {
 		}
 
 		if elem.PublishAnnouncement {
-			_, err = common.BotSession.ChannelMessageCrosspost(elem.ChannelID, m.ID)
+			// the message was already sent, so a failed publish must not disable the feed
+			if _, err := common.BotSession.ChannelMessageCrosspost(elem.ChannelID, m.ID); err != nil {
+				l.WithError(err).WithField("channel_id", elem.ChannelID).Warn("failed publishing mqueue message")
+			}
 		}
-		return err
+		return nil
 	}
 
 	if elem.MessageStr == "" && elem.MessageEmbed == nil && elem.MessageSend == nil {
