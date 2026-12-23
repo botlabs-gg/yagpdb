@@ -13,6 +13,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/commands"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2"
 	scheduledEventsModels "github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2/models"
@@ -53,6 +54,8 @@ func (p *Plugin) StopBot(wg *sync.WaitGroup) {
 
 var _ premium.RemovedPremiumGuildListener = (*Plugin)(nil)
 
+var panelLogKeyRemovedAdditionalRoles = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "autorole_removed_additional_roles", FormatString: "Removed %d additional autoroles, because premium was removed from the server"})
+
 func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	config, err := GetAutoroleConfig(guildID)
 	if err != nil {
@@ -63,11 +66,13 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 		return nil
 	}
 
+	removed := len(config.AdditionalRoles)
 	config.AdditionalRoles = nil
 	err = common.SetRedisJson(KeyGeneral(guildID), config)
 	if err != nil {
 		return err
 	}
+	cplogs.AddBotEntry(guildID, panelLogKeyRemovedAdditionalRoles, cplogs.IntParam(int64(removed)))
 
 	pubsub.EvictCacheSet(configCache, guildID)
 	return nil

@@ -7,6 +7,7 @@ import (
 
 	"github.com/botlabs-gg/yagpdb/v2/analytics"
 	"github.com/botlabs-gg/yagpdb/v2/bot"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/templates"
@@ -51,11 +52,13 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 
 	// 1. Disable Custom Announcements (Premium Only)
 	announcement, err := models.FindTwitchAnnouncementG(ctx, guildID)
-	if err == nil {
+	if err == nil && announcement.Enabled {
 		announcement.Enabled = false
 		_, err = announcement.UpdateG(ctx, boil.Whitelist("enabled"))
 		if err != nil {
 			logger.WithError(err).WithField("guild", guildID).Error("failed disabling custom twitch announcement")
+		} else {
+			cplogs.AddBotEntry(guildID, panelLogKeyDisabledAnnouncement)
 		}
 	}
 
@@ -75,12 +78,18 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	if len(subs) > GuildMaxEnabledFeeds {
 		// Disable excess feeds
 		excessSubs := subs[GuildMaxEnabledFeeds:]
+		disabled := 0
 		for _, sub := range excessSubs {
 			sub.Enabled = false
 			_, err := sub.UpdateG(ctx, boil.Whitelist("enabled"))
 			if err != nil {
 				logger.WithError(err).WithField("guild", guildID).WithField("sub_id", sub.ID).Error("failed disabling excess twitch subscription")
+				continue
 			}
+			disabled++
+		}
+		if disabled > 0 {
+			cplogs.AddBotEntry(guildID, panelLogKeyDisabledExcessFeeds, cplogs.IntParam(int64(disabled)))
 		}
 	}
 

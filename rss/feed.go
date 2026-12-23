@@ -3,6 +3,7 @@ package rss
 import (
 	"context"
 	"crypto/md5"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"html"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/feeds"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
@@ -334,6 +336,7 @@ func (p *Plugin) disableSubscriptions(feedURL string, subs []*models.RSSFeedSubs
 	saveFeedState(feedURL, map[string]string{"last_error": reason}, "first_failure", "failures", "retry_at")
 
 	for _, sub := range subs {
+		cplogs.AddBotEntry(sub.GuildID, panelLogKeyDisabledFeed, cplogs.StringParam(sub.FeedURL), cplogs.StringParam(reason))
 		notifyFeedDisabled(sub, reason)
 	}
 }
@@ -406,6 +409,12 @@ func failureBackoff(failures int) time.Duration {
 	return min(backoff, maxFailureBackoff)
 }
 
+var (
+	panelLogKeyDisabledFeed         = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_disabled_feed", FormatString: "Disabled the RSS feed %s, because %s"})
+	panelLogKeyDisabledExcessFeeds  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_disabled_excess_feeds", FormatString: "Disabled %d RSS feeds over the free limit, because premium was removed from the server"})
+	panelLogKeyDisabledAnnouncement = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "rss_disabled_custom_announcement", FormatString: "Disabled the custom RSS announcement, because premium was removed from the server"})
+)
+
 func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
 	logger.WithError(err).WithField("source_id", elem.SourceItemID).Error("Disabling RSS feed via mqueue")
 	id, convErr := strconv.ParseInt(elem.SourceItemID, 10, 64)
@@ -413,10 +422,24 @@ func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
 		logger.WithError(convErr).WithField("source_id", elem.SourceItemID).Error("Invalid SourceItemID for disabling RSS feed")
 		return
 	}
-	_, err = models.RSSFeedSubscriptions(models.RSSFeedSubscriptionWhere.ID.EQ(int(id))).UpdateAllG(context.Background(), models.M{"enabled": false})
-	if err != nil {
-		logger.WithError(err).WithField("feed_id", id).Error("Failed to disable RSS feed")
+
+	sub, findErr := models.RSSFeedSubscriptions(
+		models.RSSFeedSubscriptionWhere.ID.EQ(int(id)),
+		models.RSSFeedSubscriptionWhere.Enabled.EQ(true),
+	).OneG(context.Background())
+	if findErr != nil {
+		if findErr != sql.ErrNoRows {
+			logger.WithError(findErr).WithField("feed_id", id).Error("Failed finding RSS feed to disable")
+		}
+		return
 	}
+
+	sub.Enabled = false
+	if _, updateErr := sub.UpdateG(context.Background(), boil.Whitelist("enabled")); updateErr != nil {
+		logger.WithError(updateErr).WithField("feed_id", id).Error("Failed to disable RSS feed")
+		return
+	}
+	cplogs.AddBotEntry(sub.GuildID, panelLogKeyDisabledFeed, cplogs.StringParam(sub.FeedURL), cplogs.StringParam(mqueue.DisableReason(err)))
 }
 
 // Helper to compute MD5 hash of a string
@@ -814,9 +837,14 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	logger.WithField("guild_id", guildID).Infof("Enforcing free RSS feed limits after premium removal")
 	ctx := context.Background()
 
-	_, err := models.RSSAnnouncements(models.RSSAnnouncementWhere.GuildID.EQ(guildID)).UpdateAllG(ctx, models.M{"enabled": false})
+	numDisabled, err := models.RSSAnnouncements(
+		models.RSSAnnouncementWhere.GuildID.EQ(guildID),
+		models.RSSAnnouncementWhere.Enabled.EQ(true),
+	).UpdateAllG(ctx, models.M{"enabled": false})
 	if err != nil {
 		logger.WithError(err).WithField("guild_id", guildID).Error("failed disabling custom RSS announcement after premium removal")
+	} else if numDisabled > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledAnnouncement)
 	}
 
 	toDisable, err := models.RSSFeedSubscriptions(
@@ -831,9 +859,17 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 		return err
 	}
 
+	disabled := 0
 	for _, feed := range toDisable {
 		feed.Enabled = false
-		feed.UpdateG(ctx, boil.Infer())
+		if _, err := feed.UpdateG(ctx, boil.Infer()); err != nil {
+			logger.WithError(err).WithField("guild_id", guildID).WithField("feed_id", feed.ID).Error("failed disabling excess feed after premium removal")
+			continue
+		}
+		disabled++
+	}
+	if disabled > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledExcessFeeds, cplogs.IntParam(int64(disabled)))
 	}
 
 	return nil

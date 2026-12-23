@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/lib/go-reddit"
@@ -61,15 +62,30 @@ func (p *Plugin) DisableFeed(elem *mqueue.QueuedElement, err error) {
 		return
 	}
 
-	disableFeed(feed)
+	disableFeed(feed, mqueue.DisableReason(err))
 }
 
+var (
+	panelLogKeyDisabledFeed        = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "reddit_disabled_feed", FormatString: "Disabled the Reddit feed for r/%s, because %s"})
+	panelLogKeyDisabledExcessFeeds = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "reddit_disabled_excess_feeds", FormatString: "Disabled %d Reddit feeds over the free limit, because premium was removed from the server"})
+	panelLogKeyClearedFilters      = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "reddit_cleared_filters", FormatString: "Cleared the flair and keyword filters of %d Reddit feeds, because premium was removed from the server"})
+	panelLogKeyDisabledAllFeeds    = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "reddit_disabled_all_feeds", FormatString: "Disabled %d Reddit feeds, because the bot was removed from the server"})
+)
+
 // disableFeed also makes the feed reload its settings, as it would otherwise keep posting from its cached copy.
-func disableFeed(feed *models.RedditFeed) {
-	_, err := models.RedditFeeds(models.RedditFeedWhere.ID.EQ(feed.ID)).UpdateAllG(context.Background(), models.M{"disabled": true})
+// reason is shown to server admins in the panel logs.
+func disableFeed(feed *models.RedditFeed, reason string) {
+	numDisabled, err := models.RedditFeeds(
+		models.RedditFeedWhere.ID.EQ(feed.ID),
+		models.RedditFeedWhere.Disabled.EQ(false),
+	).UpdateAllG(context.Background(), models.M{"disabled": true})
 	if err != nil {
 		logger.WithError(err).WithField("feed_id", feed.ID).Error("failed disabling reddit feed")
 		return
+	}
+
+	if numDisabled > 0 {
+		cplogs.AddBotEntry(feed.GuildID, panelLogKeyDisabledFeed, cplogs.StringParam(feed.Subreddit), cplogs.StringParam(reason))
 	}
 
 	err = pubsub.Publish("reddit_clear_subreddit_cache", -1, PubSubSubredditEventData{Subreddit: feed.Subreddit, Slow: feed.Slow})

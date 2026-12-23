@@ -19,6 +19,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2"
 	seventsmodels "github.com/botlabs-gg/yagpdb/v2/common/scheduledevents2/models"
@@ -40,6 +41,8 @@ type VerificationEventData struct {
 	UserID int64  `json:"user_id"`
 	Token  string `json:"token"`
 }
+
+var panelLogKeyDisabledVerification = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "verification_disabled_invalid_role", FormatString: "Disabled verification, because the verified role was deleted"})
 
 func (p *Plugin) BotInit() {
 	eventsystem.AddHandlerAsyncLastLegacy(p, p.handleMemberJoin, eventsystem.EventGuildMemberAdd)
@@ -121,7 +124,11 @@ func (p *Plugin) handleVerificationAfterScreening(member *discordgo.Member) {
 	if roleInvalid {
 		cop := *conf
 		cop.Enabled = false
-		cop.UpdateG(context.Background(), boil.Whitelist("enabled"))
+		if _, err := cop.UpdateG(context.Background(), boil.Whitelist("enabled")); err != nil {
+			logger.WithError(err).WithField("guild", member.GuildID).Error("failed disabling verification with an invalid role")
+			return
+		}
+		cplogs.AddBotEntry(member.GuildID, panelLogKeyDisabledVerification)
 		logger.WithField("guild", member.GuildID).WithField("user", member.User.ID).Error("Verification config disabled, because the verified role is invalid or deleted")
 		return
 	}

@@ -6,6 +6,7 @@ import (
 
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/personalizer/models"
 )
 
@@ -25,6 +26,8 @@ func RegisterPlugin() {
 }
 
 // OnRemovedPremiumGuild clears saved personalization for the guild and resets member avatar/banner
+var panelLogKeyRemovedPersonalization = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "personalizer_removed", FormatString: "Removed the bot's custom name and avatar, because premium was removed from the server"})
+
 func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	ctx := context.Background()
 	pg, err := models.FindPersonalizedGuildG(ctx, guildID)
@@ -37,7 +40,9 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	}
 
 	if pg != nil {
-		_, _ = pg.DeleteG(ctx)
+		if _, err := pg.DeleteG(ctx); err == nil {
+			cplogs.AddBotEntry(guildID, panelLogKeyRemovedPersonalization)
+		}
 	}
 
 	err = common.BotSession.GuildMemberMeReset(guildID, true, true, false)

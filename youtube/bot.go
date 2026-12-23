@@ -12,11 +12,13 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/analytics"
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/common/templates"
 	"github.com/botlabs-gg/yagpdb/v2/feeds"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
+	"github.com/botlabs-gg/yagpdb/v2/lib/dstate"
 	"github.com/botlabs-gg/yagpdb/v2/youtube/models"
 	"github.com/mediocregopher/radix/v3"
 	"github.com/prometheus/client_golang/prometheus"
@@ -78,7 +80,44 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	}
 
 	logger.WithField("guild", guildID).Infof("disabled %d excess feeds", len(toDisable))
+	if len(toDisable) > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledExcessFeeds, cplogs.IntParam(int64(len(toDisable))))
+	}
 	return nil
+}
+
+// stateAnnouncementChannel returns the channel from state, a nil channel only means it's missing when the guild is
+// available, as right after a READY the guild is in state without its channels until its GUILD_CREATE arrives
+func stateAnnouncementChannel(gs *dstate.GuildSet, channelID int64) (cs *dstate.ChannelState, available bool) {
+	if !gs.Available {
+		return nil, false
+	}
+	return gs.GetChannelOrThread(channelID), true
+}
+
+// fetchAnnouncementChannel looks up a channel missing from state, such as an archived thread, and only
+// disables the feeds when discord confirms the channel is gone or hidden from the bot
+func (p *Plugin) fetchAnnouncementChannel(guildID, channelID int64) *dstate.ChannelState {
+	l := logger.WithField("guild_id", guildID).WithField("channel_id", channelID)
+	channel, err := common.BotSession.Channel(channelID)
+	if err != nil {
+		code, _ := common.DiscordError(err)
+		switch code {
+		case discordgo.ErrCodeUnknownChannel, discordgo.ErrCodeMissingAccess:
+			p.DisableChannelFeeds(guildID, channelID, mqueue.DisableReason(err))
+		default:
+			l.WithError(err).Error("failed fetching channel for custom youtube announcement")
+		}
+		return nil
+	}
+
+	if channel.GuildID != guildID {
+		l.Warn("channel for custom youtube announcement belongs to another server")
+		return nil
+	}
+
+	cs := dstate.ChannelStateFromDgo(channel)
+	return &cs
 }
 
 func (p *Plugin) handleCustomAnnouncement(notif *CustomYoutubeAnnouncement) {
@@ -100,16 +139,20 @@ func (p *Plugin) handleCustomAnnouncement(notif *CustomYoutubeAnnouncement) {
 
 	guildState := bot.State.GetGuild(guildID)
 	if guildState == nil {
-		logger.Errorf("guild_id %d not found in state for youtube feed", guildID)
-		p.DisableGuildFeeds(guildID)
 		return
 	}
 
-	channelState := guildState.GetChannel(channelID)
-	if channelState == nil {
-		logger.Errorf("channel_id %d for guild_id %d not found in state for youtube feed", channelID, guildID)
-		p.DisableChannelFeeds(channelID)
+	channelState, available := stateAnnouncementChannel(guildState, channelID)
+	if !available {
+		logger.WithField("guild_id", guildID).Warn("guild unavailable, skipping custom youtube announcement")
 		return
+	}
+
+	if channelState == nil {
+		channelState = p.fetchAnnouncementChannel(guildID, channelID)
+		if channelState == nil {
+			return
+		}
 	}
 
 	message := notif.Message

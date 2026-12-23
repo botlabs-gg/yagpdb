@@ -42,6 +42,24 @@ func AddEntry(entry *LogEntry) error {
 	return err
 }
 
+// AddBotEntry records a change the bot made to a server's config on its own, the params should include the reason
+func AddBotEntry(guildID int64, action string, params ...*Param) {
+	authorID, authorUsername := int64(0), "YAGPDB"
+	if common.BotUser != nil {
+		authorID, authorUsername = common.BotUser.ID, common.BotUser.Username
+	}
+
+	go RetryAddEntry(NewEntry(guildID, authorID, authorUsername, action, params...))
+}
+
+func IntParam(v int64) *Param {
+	return &Param{Type: ParamTypeInt, Value: v}
+}
+
+func StringParam(v string) *Param {
+	return &Param{Type: ParamTypeString, Value: v}
+}
+
 // RetryAddEntry will etry AddEntry until it suceeds or 60 seconds has elapsed
 func RetryAddEntry(entry *LogEntry) {
 	started := time.Now()

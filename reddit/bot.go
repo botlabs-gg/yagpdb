@@ -8,6 +8,7 @@ import (
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/bot"
 	"github.com/botlabs-gg/yagpdb/v2/commands"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/lib/dcmd"
 	"github.com/botlabs-gg/yagpdb/v2/reddit/models"
@@ -19,13 +20,19 @@ import (
 var _ bot.RemoveGuildHandler = (*Plugin)(nil)
 
 func (p *Plugin) RemoveGuild(g int64) error {
-	_, err := models.RedditFeeds(models.RedditFeedWhere.GuildID.EQ(g)).UpdateAllG(context.Background(), models.M{
+	numDisabled, err := models.RedditFeeds(
+		models.RedditFeedWhere.GuildID.EQ(g),
+		models.RedditFeedWhere.Disabled.EQ(false),
+	).UpdateAllG(context.Background(), models.M{
 		"disabled": true,
 	})
 	if err != nil {
 		return errors.WrapIf(err, "failed removing reddit feeds")
 	}
 
+	if numDisabled > 0 {
+		cplogs.AddBotEntry(g, panelLogKeyDisabledAllFeeds, cplogs.IntParam(numDisabled))
+	}
 	return nil
 }
 
@@ -42,9 +49,13 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 		if err != nil {
 			return errors.WrapIf(err, "failed disabling reddit feeds on premium removal")
 		}
+		cplogs.AddBotEntry(guildID, panelLogKeyDisabledExcessFeeds, cplogs.IntParam(int64(len(feeds))))
 	}
 
-	_, err = models.RedditFeeds(models.RedditFeedWhere.GuildID.EQ(guildID)).UpdateAllG(context.Background(), models.M{
+	numCleared, err := models.RedditFeeds(
+		models.RedditFeedWhere.GuildID.EQ(guildID),
+		qm.Where("cardinality(filter_flairs) > 0 OR cardinality(filter_keywords) > 0 OR cardinality(filter_excluded_keywords) > 0 OR cardinality(filter_excluded_flairs) > 0"),
+	).UpdateAllG(context.Background(), models.M{
 		"filter_flairs":            types.StringArray{},
 		"filter_keywords":          types.StringArray{},
 		"filter_excluded_keywords": types.StringArray{},
@@ -52,6 +63,9 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	})
 	if err != nil {
 		return errors.WrapIf(err, "failed clearing reddit feed filters on premium removal")
+	}
+	if numCleared > 0 {
+		cplogs.AddBotEntry(guildID, panelLogKeyClearedFilters, cplogs.IntParam(numCleared))
 	}
 
 	return clearGuildFeedCaches(guildID)

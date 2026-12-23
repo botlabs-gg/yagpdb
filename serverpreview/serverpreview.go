@@ -8,6 +8,7 @@ import (
 
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/common"
+	"github.com/botlabs-gg/yagpdb/v2/common/cplogs"
 	"github.com/botlabs-gg/yagpdb/v2/common/pubsub"
 	"github.com/botlabs-gg/yagpdb/v2/serverpreview/models"
 	"github.com/volatiletech/null/v8"
@@ -127,6 +128,11 @@ func evictSettings(guildID int64, slugs ...null.String) {
 }
 
 // OnRemovedPremiumGuild clears the premium customization and frees the slug.
+var (
+	panelLogKeyDisabledPreview     = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "server_preview_disabled", FormatString: "Disabled the server preview, because %s"})
+	panelLogKeyResetPremiumPreview = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "server_preview_reset_premium", FormatString: "Removed the server preview's custom link, accent color, footer setting, text and buttons, because premium was removed from the server"})
+)
+
 func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	settings, err := models.FindServerPreviewG(context.Background(), guildID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -134,6 +140,11 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 	}
 	if err != nil {
 		return err
+	}
+
+	customized := settings.Slug.Valid || settings.AccentColor != 0 || settings.HideFooter || settings.CustomText != "" || (len(settings.Buttons) > 0 && string(settings.Buttons) != "[]")
+	if !customized {
+		return nil
 	}
 
 	oldSlug := settings.Slug
@@ -145,6 +156,9 @@ func (p *Plugin) OnRemovedPremiumGuild(guildID int64) error {
 
 	_, err = settings.UpdateG(context.Background(), boil.Infer())
 	evictSettings(guildID, oldSlug)
+	if err == nil {
+		cplogs.AddBotEntry(guildID, panelLogKeyResetPremiumPreview)
+	}
 	return err
 }
 
