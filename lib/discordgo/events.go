@@ -609,10 +609,19 @@ type GuildAppliedBoostUpdate struct{}
 type GuildPowerupEntitlementsCreate struct{}
 type GuildSoundboardSoundCreate struct{}
 type GuildSoundboardSoundDelete struct{}
+type GuildSoundboardSoundUpdate struct{}
 type GuildSoundboardSoundsUpdate struct{}
 type GuildJoinRequestCreate struct{}
 type GuildJoinRequestUpdate struct{}
 type GuildJoinRequestDelete struct{}
+type SoundboardSounds struct{}
+type ChannelInfo struct{}
+type IntegrationCreate struct{}
+type IntegrationUpdate struct{}
+type IntegrationDelete struct{}
+type MessagePollVoteAdd struct{}
+type MessagePollVoteRemove struct{}
+type RateLimited struct{}
 type VoiceChannelStatusUpdate struct {
 	ID      int64 `json:"id,string"`
 	GuildID int64 `json:"guild_id,string"`

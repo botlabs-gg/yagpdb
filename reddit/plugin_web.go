@@ -136,7 +136,7 @@ func nsfwChannelWarning(guild *dstate.GuildSet, channelID int64, nsfwMode int) *
 	if nsfwMode != FilterNSFWRequire {
 		return nil
 	}
-	if channel := guild.GetChannel(channelID); channel == nil || channel.NSFW {
+	if channel := guild.GetChannel(channelID); channel == nil || channel.NSFW || guild.AgeRestricted() {
 		return nil
 	}
 

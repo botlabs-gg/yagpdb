@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/botlabs-gg/yagpdb/v2/analytics"
+	"github.com/botlabs-gg/yagpdb/v2/bot/botrest"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/common/config"
 	"github.com/botlabs-gg/yagpdb/v2/common/mqueue"
@@ -431,23 +432,51 @@ var nsfwChannelCache = common.CacheSet.RegisterSlot("reddit_nsfw_channel", func(
 	return channel.NSFW, nil
 }, int64(0))
 
-// channelAgeRestricted looks the channel up through the api, as the feed doesn't run with the bot's state. A
-// failed lookup counts as not age restricted, so the post is redacted rather than posted somewhere it shouldn't
-// be. A feed whose channel is gone or out of reach is disabled and reported unreachable, as sending to it would.
+var ageRestrictedGuildCache = common.CacheSet.RegisterSlot("reddit_age_restricted_guild", func(key any) (any, error) {
+	guild, err := common.BotSession.Guild(key.(int64))
+	if err != nil {
+		return false, err
+	}
+	return guild.AgeRestricted(), nil
+}, int64(0))
+
+var botStateAgeRestriction = botrest.GetChannelAgeRestricted
+
+// channelAgeRestricted asks the bot's state first, which is current and costs no discord requests, and asks
+// discord when the bot node can't answer. Every channel of an age restricted server counts as age restricted,
+// though its own nsfw flag stays false. A failed lookup counts as not age restricted, so the post is redacted
+// rather than posted somewhere it shouldn't be. A feed whose channel is gone or out of reach is disabled and
+// reported unreachable, as sending to it would.
 var channelAgeRestricted = func(feed *models.RedditFeed) (restricted, reachable bool) {
+	state, err := botStateAgeRestriction(feed.GuildID, feed.ChannelID)
+	if err == nil && state.Found {
+		return state.Restricted, true
+	}
+	if err != nil {
+		logger.WithError(err).WithField("guild_id", feed.GuildID).Debug("bot state couldn't tell if the reddit feed channel is age restricted, asking discord")
+	}
+
 	nsfw, err := nsfwChannelCache.Get(feed.ChannelID)
-	if err == nil {
-		return nsfw.(bool), true
+	if err != nil {
+		if channelUnreachable(err) {
+			logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("feed_id", feed.ID).Warn("disabling reddit feed, channel is gone or out of reach")
+			disableFeed(feed, mqueue.DisableReason(err))
+			return false, false
+		}
+
+		logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("channel_id", feed.ChannelID).Warn("failed checking if reddit feed channel is age restricted")
+		return false, true
+	}
+	if nsfw.(bool) {
+		return true, true
 	}
 
-	if channelUnreachable(err) {
-		logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("feed_id", feed.ID).Warn("disabling reddit feed, channel is gone or out of reach")
-		disableFeed(feed, mqueue.DisableReason(err))
-		return false, false
+	guildRestricted, err := ageRestrictedGuildCache.Get(feed.GuildID)
+	if err != nil {
+		logger.WithError(err).WithField("guild_id", feed.GuildID).Warn("failed checking if reddit feed server is age restricted")
+		return false, true
 	}
-
-	logger.WithError(err).WithField("guild_id", feed.GuildID).WithField("channel_id", feed.ChannelID).Warn("failed checking if reddit feed channel is age restricted")
-	return false, true
+	return guildRestricted.(bool), true
 }
 
 func channelUnreachable(err error) bool {

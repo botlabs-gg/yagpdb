@@ -30,86 +30,95 @@ const (
 	EventAutoModerationRuleUpdate            Event = 15
 	EventChannelCreate                       Event = 16
 	EventChannelDelete                       Event = 17
-	EventChannelPinsUpdate                   Event = 18
-	EventChannelTopicUpdate                  Event = 19
-	EventChannelUpdate                       Event = 20
-	EventConnect                             Event = 21
-	EventDisconnect                          Event = 22
-	EventEntitlementCreate                   Event = 23
-	EventEntitlementDelete                   Event = 24
-	EventEntitlementUpdate                   Event = 25
-	EventGiftCodeUpdate                      Event = 26
-	EventGuildAppliedBoostUpdate             Event = 27
-	EventGuildAuditLogEntryCreate            Event = 28
-	EventGuildBanAdd                         Event = 29
-	EventGuildBanRemove                      Event = 30
-	EventGuildCreate                         Event = 31
-	EventGuildDelete                         Event = 32
-	EventGuildEmojisUpdate                   Event = 33
-	EventGuildIntegrationsUpdate             Event = 34
-	EventGuildJoinRequestCreate              Event = 35
-	EventGuildJoinRequestDelete              Event = 36
-	EventGuildJoinRequestUpdate              Event = 37
-	EventGuildMemberAdd                      Event = 38
-	EventGuildMemberRemove                   Event = 39
-	EventGuildMemberUpdate                   Event = 40
-	EventGuildMembersChunk                   Event = 41
-	EventGuildPowerupEntitlementsCreate      Event = 42
-	EventGuildRoleCreate                     Event = 43
-	EventGuildRoleDelete                     Event = 44
-	EventGuildRoleUpdate                     Event = 45
-	EventGuildScheduledEventCreate           Event = 46
-	EventGuildScheduledEventDelete           Event = 47
-	EventGuildScheduledEventUpdate           Event = 48
-	EventGuildScheduledEventUserAdd          Event = 49
-	EventGuildScheduledEventUserRemove       Event = 50
-	EventGuildSoundboardSoundCreate          Event = 51
-	EventGuildSoundboardSoundDelete          Event = 52
-	EventGuildSoundboardSoundsUpdate         Event = 53
-	EventGuildStickersUpdate                 Event = 54
-	EventGuildUpdate                         Event = 55
-	EventInteractionCreate                   Event = 56
-	EventInviteCreate                        Event = 57
-	EventInviteDelete                        Event = 58
-	EventMessageAck                          Event = 59
-	EventMessageCreate                       Event = 60
-	EventMessageDelete                       Event = 61
-	EventMessageDeleteBulk                   Event = 62
-	EventMessageReactionAdd                  Event = 63
-	EventMessageReactionRemove               Event = 64
-	EventMessageReactionRemoveAll            Event = 65
-	EventMessageReactionRemoveEmoji          Event = 66
-	EventMessageUpdate                       Event = 67
-	EventPresenceUpdate                      Event = 68
-	EventPresencesReplace                    Event = 69
-	EventRateLimit                           Event = 70
-	EventReady                               Event = 71
-	EventRelationshipAdd                     Event = 72
-	EventRelationshipRemove                  Event = 73
-	EventResumed                             Event = 74
-	EventStageInstanceCreate                 Event = 75
-	EventStageInstanceDelete                 Event = 76
-	EventStageInstanceUpdate                 Event = 77
-	EventSubscriptionCreate                  Event = 78
-	EventSubscriptionDelete                  Event = 79
-	EventSubscriptionUpdate                  Event = 80
-	EventThreadCreate                        Event = 81
-	EventThreadDelete                        Event = 82
-	EventThreadListSync                      Event = 83
-	EventThreadMemberUpdate                  Event = 84
-	EventThreadMembersUpdate                 Event = 85
-	EventThreadUpdate                        Event = 86
-	EventTypingStart                         Event = 87
-	EventUserGuildSettingsUpdate             Event = 88
-	EventUserNoteUpdate                      Event = 89
-	EventUserSettingsUpdate                  Event = 90
-	EventUserUpdate                          Event = 91
-	EventVoiceChannelEffectSend              Event = 92
-	EventVoiceChannelStartTimeStatusUpdate   Event = 93
-	EventVoiceChannelStatusUpdate            Event = 94
-	EventVoiceServerUpdate                   Event = 95
-	EventVoiceStateUpdate                    Event = 96
-	EventWebhooksUpdate                      Event = 97
+	EventChannelInfo                         Event = 18
+	EventChannelPinsUpdate                   Event = 19
+	EventChannelTopicUpdate                  Event = 20
+	EventChannelUpdate                       Event = 21
+	EventConnect                             Event = 22
+	EventDisconnect                          Event = 23
+	EventEntitlementCreate                   Event = 24
+	EventEntitlementDelete                   Event = 25
+	EventEntitlementUpdate                   Event = 26
+	EventGiftCodeUpdate                      Event = 27
+	EventGuildAppliedBoostUpdate             Event = 28
+	EventGuildAuditLogEntryCreate            Event = 29
+	EventGuildBanAdd                         Event = 30
+	EventGuildBanRemove                      Event = 31
+	EventGuildCreate                         Event = 32
+	EventGuildDelete                         Event = 33
+	EventGuildEmojisUpdate                   Event = 34
+	EventGuildIntegrationsUpdate             Event = 35
+	EventGuildJoinRequestCreate              Event = 36
+	EventGuildJoinRequestDelete              Event = 37
+	EventGuildJoinRequestUpdate              Event = 38
+	EventGuildMemberAdd                      Event = 39
+	EventGuildMemberRemove                   Event = 40
+	EventGuildMemberUpdate                   Event = 41
+	EventGuildMembersChunk                   Event = 42
+	EventGuildPowerupEntitlementsCreate      Event = 43
+	EventGuildRoleCreate                     Event = 44
+	EventGuildRoleDelete                     Event = 45
+	EventGuildRoleUpdate                     Event = 46
+	EventGuildScheduledEventCreate           Event = 47
+	EventGuildScheduledEventDelete           Event = 48
+	EventGuildScheduledEventUpdate           Event = 49
+	EventGuildScheduledEventUserAdd          Event = 50
+	EventGuildScheduledEventUserRemove       Event = 51
+	EventGuildSoundboardSoundCreate          Event = 52
+	EventGuildSoundboardSoundDelete          Event = 53
+	EventGuildSoundboardSoundUpdate          Event = 54
+	EventGuildSoundboardSoundsUpdate         Event = 55
+	EventGuildStickersUpdate                 Event = 56
+	EventGuildUpdate                         Event = 57
+	EventIntegrationCreate                   Event = 58
+	EventIntegrationDelete                   Event = 59
+	EventIntegrationUpdate                   Event = 60
+	EventInteractionCreate                   Event = 61
+	EventInviteCreate                        Event = 62
+	EventInviteDelete                        Event = 63
+	EventMessageAck                          Event = 64
+	EventMessageCreate                       Event = 65
+	EventMessageDelete                       Event = 66
+	EventMessageDeleteBulk                   Event = 67
+	EventMessagePollVoteAdd                  Event = 68
+	EventMessagePollVoteRemove               Event = 69
+	EventMessageReactionAdd                  Event = 70
+	EventMessageReactionRemove               Event = 71
+	EventMessageReactionRemoveAll            Event = 72
+	EventMessageReactionRemoveEmoji          Event = 73
+	EventMessageUpdate                       Event = 74
+	EventPresenceUpdate                      Event = 75
+	EventPresencesReplace                    Event = 76
+	EventRateLimit                           Event = 77
+	EventRateLimited                         Event = 78
+	EventReady                               Event = 79
+	EventRelationshipAdd                     Event = 80
+	EventRelationshipRemove                  Event = 81
+	EventResumed                             Event = 82
+	EventSoundboardSounds                    Event = 83
+	EventStageInstanceCreate                 Event = 84
+	EventStageInstanceDelete                 Event = 85
+	EventStageInstanceUpdate                 Event = 86
+	EventSubscriptionCreate                  Event = 87
+	EventSubscriptionDelete                  Event = 88
+	EventSubscriptionUpdate                  Event = 89
+	EventThreadCreate                        Event = 90
+	EventThreadDelete                        Event = 91
+	EventThreadListSync                      Event = 92
+	EventThreadMemberUpdate                  Event = 93
+	EventThreadMembersUpdate                 Event = 94
+	EventThreadUpdate                        Event = 95
+	EventTypingStart                         Event = 96
+	EventUserGuildSettingsUpdate             Event = 97
+	EventUserNoteUpdate                      Event = 98
+	EventUserSettingsUpdate                  Event = 99
+	EventUserUpdate                          Event = 100
+	EventVoiceChannelEffectSend              Event = 101
+	EventVoiceChannelStartTimeStatusUpdate   Event = 102
+	EventVoiceChannelStatusUpdate            Event = 103
+	EventVoiceServerUpdate                   Event = 104
+	EventVoiceStateUpdate                    Event = 105
+	EventWebhooksUpdate                      Event = 106
 )
 
 var EventNames = []string{
@@ -131,6 +140,7 @@ var EventNames = []string{
 	"AutoModerationRuleUpdate",
 	"ChannelCreate",
 	"ChannelDelete",
+	"ChannelInfo",
 	"ChannelPinsUpdate",
 	"ChannelTopicUpdate",
 	"ChannelUpdate",
@@ -166,9 +176,13 @@ var EventNames = []string{
 	"GuildScheduledEventUserRemove",
 	"GuildSoundboardSoundCreate",
 	"GuildSoundboardSoundDelete",
+	"GuildSoundboardSoundUpdate",
 	"GuildSoundboardSoundsUpdate",
 	"GuildStickersUpdate",
 	"GuildUpdate",
+	"IntegrationCreate",
+	"IntegrationDelete",
+	"IntegrationUpdate",
 	"InteractionCreate",
 	"InviteCreate",
 	"InviteDelete",
@@ -176,6 +190,8 @@ var EventNames = []string{
 	"MessageCreate",
 	"MessageDelete",
 	"MessageDeleteBulk",
+	"MessagePollVoteAdd",
+	"MessagePollVoteRemove",
 	"MessageReactionAdd",
 	"MessageReactionRemove",
 	"MessageReactionRemoveAll",
@@ -184,10 +200,12 @@ var EventNames = []string{
 	"PresenceUpdate",
 	"PresencesReplace",
 	"RateLimit",
+	"RateLimited",
 	"Ready",
 	"RelationshipAdd",
 	"RelationshipRemove",
 	"Resumed",
+	"SoundboardSounds",
 	"StageInstanceCreate",
 	"StageInstanceDelete",
 	"StageInstanceUpdate",
@@ -228,6 +246,7 @@ var AllDiscordEvents = []Event{
 	EventAutoModerationRuleUpdate,
 	EventChannelCreate,
 	EventChannelDelete,
+	EventChannelInfo,
 	EventChannelPinsUpdate,
 	EventChannelTopicUpdate,
 	EventChannelUpdate,
@@ -263,9 +282,13 @@ var AllDiscordEvents = []Event{
 	EventGuildScheduledEventUserRemove,
 	EventGuildSoundboardSoundCreate,
 	EventGuildSoundboardSoundDelete,
+	EventGuildSoundboardSoundUpdate,
 	EventGuildSoundboardSoundsUpdate,
 	EventGuildStickersUpdate,
 	EventGuildUpdate,
+	EventIntegrationCreate,
+	EventIntegrationDelete,
+	EventIntegrationUpdate,
 	EventInteractionCreate,
 	EventInviteCreate,
 	EventInviteDelete,
@@ -273,6 +296,8 @@ var AllDiscordEvents = []Event{
 	EventMessageCreate,
 	EventMessageDelete,
 	EventMessageDeleteBulk,
+	EventMessagePollVoteAdd,
+	EventMessagePollVoteRemove,
 	EventMessageReactionAdd,
 	EventMessageReactionRemove,
 	EventMessageReactionRemoveAll,
@@ -281,10 +306,12 @@ var AllDiscordEvents = []Event{
 	EventPresenceUpdate,
 	EventPresencesReplace,
 	EventRateLimit,
+	EventRateLimited,
 	EventReady,
 	EventRelationshipAdd,
 	EventRelationshipRemove,
 	EventResumed,
+	EventSoundboardSounds,
 	EventStageInstanceCreate,
 	EventStageInstanceDelete,
 	EventStageInstanceUpdate,
@@ -329,6 +356,7 @@ var AllEvents = []Event{
 	EventAutoModerationRuleUpdate,
 	EventChannelCreate,
 	EventChannelDelete,
+	EventChannelInfo,
 	EventChannelPinsUpdate,
 	EventChannelTopicUpdate,
 	EventChannelUpdate,
@@ -364,9 +392,13 @@ var AllEvents = []Event{
 	EventGuildScheduledEventUserRemove,
 	EventGuildSoundboardSoundCreate,
 	EventGuildSoundboardSoundDelete,
+	EventGuildSoundboardSoundUpdate,
 	EventGuildSoundboardSoundsUpdate,
 	EventGuildStickersUpdate,
 	EventGuildUpdate,
+	EventIntegrationCreate,
+	EventIntegrationDelete,
+	EventIntegrationUpdate,
 	EventInteractionCreate,
 	EventInviteCreate,
 	EventInviteDelete,
@@ -374,6 +406,8 @@ var AllEvents = []Event{
 	EventMessageCreate,
 	EventMessageDelete,
 	EventMessageDeleteBulk,
+	EventMessagePollVoteAdd,
+	EventMessagePollVoteRemove,
 	EventMessageReactionAdd,
 	EventMessageReactionRemove,
 	EventMessageReactionRemoveAll,
@@ -382,10 +416,12 @@ var AllEvents = []Event{
 	EventPresenceUpdate,
 	EventPresencesReplace,
 	EventRateLimit,
+	EventRateLimited,
 	EventReady,
 	EventRelationshipAdd,
 	EventRelationshipRemove,
 	EventResumed,
+	EventSoundboardSounds,
 	EventStageInstanceCreate,
 	EventStageInstanceDelete,
 	EventStageInstanceUpdate,
@@ -411,7 +447,7 @@ var AllEvents = []Event{
 	EventWebhooksUpdate,
 }
 
-var handlers = make([][][]*Handler, 98)
+var handlers = make([][][]*Handler, 107)
 
 func (data *EventData) ApplicationCommandCreate() *discordgo.ApplicationCommandCreate {
 	return data.EvtInterface.(*discordgo.ApplicationCommandCreate)
@@ -442,6 +478,9 @@ func (data *EventData) ChannelCreate() *discordgo.ChannelCreate {
 }
 func (data *EventData) ChannelDelete() *discordgo.ChannelDelete {
 	return data.EvtInterface.(*discordgo.ChannelDelete)
+}
+func (data *EventData) ChannelInfo() *discordgo.ChannelInfo {
+	return data.EvtInterface.(*discordgo.ChannelInfo)
 }
 func (data *EventData) ChannelPinsUpdate() *discordgo.ChannelPinsUpdate {
 	return data.EvtInterface.(*discordgo.ChannelPinsUpdate)
@@ -548,6 +587,9 @@ func (data *EventData) GuildSoundboardSoundCreate() *discordgo.GuildSoundboardSo
 func (data *EventData) GuildSoundboardSoundDelete() *discordgo.GuildSoundboardSoundDelete {
 	return data.EvtInterface.(*discordgo.GuildSoundboardSoundDelete)
 }
+func (data *EventData) GuildSoundboardSoundUpdate() *discordgo.GuildSoundboardSoundUpdate {
+	return data.EvtInterface.(*discordgo.GuildSoundboardSoundUpdate)
+}
 func (data *EventData) GuildSoundboardSoundsUpdate() *discordgo.GuildSoundboardSoundsUpdate {
 	return data.EvtInterface.(*discordgo.GuildSoundboardSoundsUpdate)
 }
@@ -556,6 +598,15 @@ func (data *EventData) GuildStickersUpdate() *discordgo.GuildStickersUpdate {
 }
 func (data *EventData) GuildUpdate() *discordgo.GuildUpdate {
 	return data.EvtInterface.(*discordgo.GuildUpdate)
+}
+func (data *EventData) IntegrationCreate() *discordgo.IntegrationCreate {
+	return data.EvtInterface.(*discordgo.IntegrationCreate)
+}
+func (data *EventData) IntegrationDelete() *discordgo.IntegrationDelete {
+	return data.EvtInterface.(*discordgo.IntegrationDelete)
+}
+func (data *EventData) IntegrationUpdate() *discordgo.IntegrationUpdate {
+	return data.EvtInterface.(*discordgo.IntegrationUpdate)
 }
 func (data *EventData) InteractionCreate() *discordgo.InteractionCreate {
 	return data.EvtInterface.(*discordgo.InteractionCreate)
@@ -577,6 +628,12 @@ func (data *EventData) MessageDelete() *discordgo.MessageDelete {
 }
 func (data *EventData) MessageDeleteBulk() *discordgo.MessageDeleteBulk {
 	return data.EvtInterface.(*discordgo.MessageDeleteBulk)
+}
+func (data *EventData) MessagePollVoteAdd() *discordgo.MessagePollVoteAdd {
+	return data.EvtInterface.(*discordgo.MessagePollVoteAdd)
+}
+func (data *EventData) MessagePollVoteRemove() *discordgo.MessagePollVoteRemove {
+	return data.EvtInterface.(*discordgo.MessagePollVoteRemove)
 }
 func (data *EventData) MessageReactionAdd() *discordgo.MessageReactionAdd {
 	return data.EvtInterface.(*discordgo.MessageReactionAdd)
@@ -602,6 +659,9 @@ func (data *EventData) PresencesReplace() *discordgo.PresencesReplace {
 func (data *EventData) RateLimit() *discordgo.RateLimit {
 	return data.EvtInterface.(*discordgo.RateLimit)
 }
+func (data *EventData) RateLimited() *discordgo.RateLimited {
+	return data.EvtInterface.(*discordgo.RateLimited)
+}
 func (data *EventData) Ready() *discordgo.Ready {
 	return data.EvtInterface.(*discordgo.Ready)
 }
@@ -613,6 +673,9 @@ func (data *EventData) RelationshipRemove() *discordgo.RelationshipRemove {
 }
 func (data *EventData) Resumed() *discordgo.Resumed {
 	return data.EvtInterface.(*discordgo.Resumed)
+}
+func (data *EventData) SoundboardSounds() *discordgo.SoundboardSounds {
+	return data.EvtInterface.(*discordgo.SoundboardSounds)
 }
 func (data *EventData) StageInstanceCreate() *discordgo.StageInstanceCreate {
 	return data.EvtInterface.(*discordgo.StageInstanceCreate)
@@ -707,166 +770,184 @@ func fillEvent(evtData *EventData) {
 		evtData.Type = Event(16)
 	case *discordgo.ChannelDelete:
 		evtData.Type = Event(17)
-	case *discordgo.ChannelPinsUpdate:
+	case *discordgo.ChannelInfo:
 		evtData.Type = Event(18)
-	case *discordgo.ChannelTopicUpdate:
+	case *discordgo.ChannelPinsUpdate:
 		evtData.Type = Event(19)
-	case *discordgo.ChannelUpdate:
+	case *discordgo.ChannelTopicUpdate:
 		evtData.Type = Event(20)
-	case *discordgo.Connect:
+	case *discordgo.ChannelUpdate:
 		evtData.Type = Event(21)
-	case *discordgo.Disconnect:
+	case *discordgo.Connect:
 		evtData.Type = Event(22)
-	case *discordgo.EntitlementCreate:
+	case *discordgo.Disconnect:
 		evtData.Type = Event(23)
-	case *discordgo.EntitlementDelete:
+	case *discordgo.EntitlementCreate:
 		evtData.Type = Event(24)
-	case *discordgo.EntitlementUpdate:
+	case *discordgo.EntitlementDelete:
 		evtData.Type = Event(25)
-	case *discordgo.GiftCodeUpdate:
+	case *discordgo.EntitlementUpdate:
 		evtData.Type = Event(26)
-	case *discordgo.GuildAppliedBoostUpdate:
+	case *discordgo.GiftCodeUpdate:
 		evtData.Type = Event(27)
-	case *discordgo.GuildAuditLogEntryCreate:
+	case *discordgo.GuildAppliedBoostUpdate:
 		evtData.Type = Event(28)
-	case *discordgo.GuildBanAdd:
+	case *discordgo.GuildAuditLogEntryCreate:
 		evtData.Type = Event(29)
-	case *discordgo.GuildBanRemove:
+	case *discordgo.GuildBanAdd:
 		evtData.Type = Event(30)
-	case *discordgo.GuildCreate:
+	case *discordgo.GuildBanRemove:
 		evtData.Type = Event(31)
-	case *discordgo.GuildDelete:
+	case *discordgo.GuildCreate:
 		evtData.Type = Event(32)
-	case *discordgo.GuildEmojisUpdate:
+	case *discordgo.GuildDelete:
 		evtData.Type = Event(33)
-	case *discordgo.GuildIntegrationsUpdate:
+	case *discordgo.GuildEmojisUpdate:
 		evtData.Type = Event(34)
-	case *discordgo.GuildJoinRequestCreate:
+	case *discordgo.GuildIntegrationsUpdate:
 		evtData.Type = Event(35)
-	case *discordgo.GuildJoinRequestDelete:
+	case *discordgo.GuildJoinRequestCreate:
 		evtData.Type = Event(36)
-	case *discordgo.GuildJoinRequestUpdate:
+	case *discordgo.GuildJoinRequestDelete:
 		evtData.Type = Event(37)
-	case *discordgo.GuildMemberAdd:
+	case *discordgo.GuildJoinRequestUpdate:
 		evtData.Type = Event(38)
-	case *discordgo.GuildMemberRemove:
+	case *discordgo.GuildMemberAdd:
 		evtData.Type = Event(39)
-	case *discordgo.GuildMemberUpdate:
+	case *discordgo.GuildMemberRemove:
 		evtData.Type = Event(40)
-	case *discordgo.GuildMembersChunk:
+	case *discordgo.GuildMemberUpdate:
 		evtData.Type = Event(41)
-	case *discordgo.GuildPowerupEntitlementsCreate:
+	case *discordgo.GuildMembersChunk:
 		evtData.Type = Event(42)
-	case *discordgo.GuildRoleCreate:
+	case *discordgo.GuildPowerupEntitlementsCreate:
 		evtData.Type = Event(43)
-	case *discordgo.GuildRoleDelete:
+	case *discordgo.GuildRoleCreate:
 		evtData.Type = Event(44)
-	case *discordgo.GuildRoleUpdate:
+	case *discordgo.GuildRoleDelete:
 		evtData.Type = Event(45)
-	case *discordgo.GuildScheduledEventCreate:
+	case *discordgo.GuildRoleUpdate:
 		evtData.Type = Event(46)
-	case *discordgo.GuildScheduledEventDelete:
+	case *discordgo.GuildScheduledEventCreate:
 		evtData.Type = Event(47)
-	case *discordgo.GuildScheduledEventUpdate:
+	case *discordgo.GuildScheduledEventDelete:
 		evtData.Type = Event(48)
-	case *discordgo.GuildScheduledEventUserAdd:
+	case *discordgo.GuildScheduledEventUpdate:
 		evtData.Type = Event(49)
-	case *discordgo.GuildScheduledEventUserRemove:
+	case *discordgo.GuildScheduledEventUserAdd:
 		evtData.Type = Event(50)
-	case *discordgo.GuildSoundboardSoundCreate:
+	case *discordgo.GuildScheduledEventUserRemove:
 		evtData.Type = Event(51)
-	case *discordgo.GuildSoundboardSoundDelete:
+	case *discordgo.GuildSoundboardSoundCreate:
 		evtData.Type = Event(52)
-	case *discordgo.GuildSoundboardSoundsUpdate:
+	case *discordgo.GuildSoundboardSoundDelete:
 		evtData.Type = Event(53)
-	case *discordgo.GuildStickersUpdate:
+	case *discordgo.GuildSoundboardSoundUpdate:
 		evtData.Type = Event(54)
-	case *discordgo.GuildUpdate:
+	case *discordgo.GuildSoundboardSoundsUpdate:
 		evtData.Type = Event(55)
-	case *discordgo.InteractionCreate:
+	case *discordgo.GuildStickersUpdate:
 		evtData.Type = Event(56)
-	case *discordgo.InviteCreate:
+	case *discordgo.GuildUpdate:
 		evtData.Type = Event(57)
-	case *discordgo.InviteDelete:
+	case *discordgo.IntegrationCreate:
 		evtData.Type = Event(58)
-	case *discordgo.MessageAck:
+	case *discordgo.IntegrationDelete:
 		evtData.Type = Event(59)
-	case *discordgo.MessageCreate:
+	case *discordgo.IntegrationUpdate:
 		evtData.Type = Event(60)
-	case *discordgo.MessageDelete:
+	case *discordgo.InteractionCreate:
 		evtData.Type = Event(61)
-	case *discordgo.MessageDeleteBulk:
+	case *discordgo.InviteCreate:
 		evtData.Type = Event(62)
-	case *discordgo.MessageReactionAdd:
+	case *discordgo.InviteDelete:
 		evtData.Type = Event(63)
-	case *discordgo.MessageReactionRemove:
+	case *discordgo.MessageAck:
 		evtData.Type = Event(64)
-	case *discordgo.MessageReactionRemoveAll:
+	case *discordgo.MessageCreate:
 		evtData.Type = Event(65)
-	case *discordgo.MessageReactionRemoveEmoji:
+	case *discordgo.MessageDelete:
 		evtData.Type = Event(66)
-	case *discordgo.MessageUpdate:
+	case *discordgo.MessageDeleteBulk:
 		evtData.Type = Event(67)
-	case *discordgo.PresenceUpdate:
+	case *discordgo.MessagePollVoteAdd:
 		evtData.Type = Event(68)
-	case *discordgo.PresencesReplace:
+	case *discordgo.MessagePollVoteRemove:
 		evtData.Type = Event(69)
-	case *discordgo.RateLimit:
+	case *discordgo.MessageReactionAdd:
 		evtData.Type = Event(70)
-	case *discordgo.Ready:
+	case *discordgo.MessageReactionRemove:
 		evtData.Type = Event(71)
-	case *discordgo.RelationshipAdd:
+	case *discordgo.MessageReactionRemoveAll:
 		evtData.Type = Event(72)
-	case *discordgo.RelationshipRemove:
+	case *discordgo.MessageReactionRemoveEmoji:
 		evtData.Type = Event(73)
-	case *discordgo.Resumed:
+	case *discordgo.MessageUpdate:
 		evtData.Type = Event(74)
-	case *discordgo.StageInstanceCreate:
+	case *discordgo.PresenceUpdate:
 		evtData.Type = Event(75)
-	case *discordgo.StageInstanceDelete:
+	case *discordgo.PresencesReplace:
 		evtData.Type = Event(76)
-	case *discordgo.StageInstanceUpdate:
+	case *discordgo.RateLimit:
 		evtData.Type = Event(77)
-	case *discordgo.SubscriptionCreate:
+	case *discordgo.RateLimited:
 		evtData.Type = Event(78)
-	case *discordgo.SubscriptionDelete:
+	case *discordgo.Ready:
 		evtData.Type = Event(79)
-	case *discordgo.SubscriptionUpdate:
+	case *discordgo.RelationshipAdd:
 		evtData.Type = Event(80)
-	case *discordgo.ThreadCreate:
+	case *discordgo.RelationshipRemove:
 		evtData.Type = Event(81)
-	case *discordgo.ThreadDelete:
+	case *discordgo.Resumed:
 		evtData.Type = Event(82)
-	case *discordgo.ThreadListSync:
+	case *discordgo.SoundboardSounds:
 		evtData.Type = Event(83)
-	case *discordgo.ThreadMemberUpdate:
+	case *discordgo.StageInstanceCreate:
 		evtData.Type = Event(84)
-	case *discordgo.ThreadMembersUpdate:
+	case *discordgo.StageInstanceDelete:
 		evtData.Type = Event(85)
-	case *discordgo.ThreadUpdate:
+	case *discordgo.StageInstanceUpdate:
 		evtData.Type = Event(86)
-	case *discordgo.TypingStart:
+	case *discordgo.SubscriptionCreate:
 		evtData.Type = Event(87)
-	case *discordgo.UserGuildSettingsUpdate:
+	case *discordgo.SubscriptionDelete:
 		evtData.Type = Event(88)
-	case *discordgo.UserNoteUpdate:
+	case *discordgo.SubscriptionUpdate:
 		evtData.Type = Event(89)
-	case *discordgo.UserSettingsUpdate:
+	case *discordgo.ThreadCreate:
 		evtData.Type = Event(90)
-	case *discordgo.UserUpdate:
+	case *discordgo.ThreadDelete:
 		evtData.Type = Event(91)
-	case *discordgo.VoiceChannelEffectSend:
+	case *discordgo.ThreadListSync:
 		evtData.Type = Event(92)
-	case *discordgo.VoiceChannelStartTimeStatusUpdate:
+	case *discordgo.ThreadMemberUpdate:
 		evtData.Type = Event(93)
-	case *discordgo.VoiceChannelStatusUpdate:
+	case *discordgo.ThreadMembersUpdate:
 		evtData.Type = Event(94)
-	case *discordgo.VoiceServerUpdate:
+	case *discordgo.ThreadUpdate:
 		evtData.Type = Event(95)
-	case *discordgo.VoiceStateUpdate:
+	case *discordgo.TypingStart:
 		evtData.Type = Event(96)
-	case *discordgo.WebhooksUpdate:
+	case *discordgo.UserGuildSettingsUpdate:
 		evtData.Type = Event(97)
+	case *discordgo.UserNoteUpdate:
+		evtData.Type = Event(98)
+	case *discordgo.UserSettingsUpdate:
+		evtData.Type = Event(99)
+	case *discordgo.UserUpdate:
+		evtData.Type = Event(100)
+	case *discordgo.VoiceChannelEffectSend:
+		evtData.Type = Event(101)
+	case *discordgo.VoiceChannelStartTimeStatusUpdate:
+		evtData.Type = Event(102)
+	case *discordgo.VoiceChannelStatusUpdate:
+		evtData.Type = Event(103)
+	case *discordgo.VoiceServerUpdate:
+		evtData.Type = Event(104)
+	case *discordgo.VoiceStateUpdate:
+		evtData.Type = Event(105)
+	case *discordgo.WebhooksUpdate:
+		evtData.Type = Event(106)
 	default:
 		return
 	}
