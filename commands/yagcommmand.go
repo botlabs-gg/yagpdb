@@ -684,11 +684,25 @@ OUTER:
 func botPermissionsIn(gs *dstate.GuildSet, data *dcmd.Data) (int64, error) {
 	if data.TriggerType == dcmd.TriggerTypeSlashCommands {
 		if perms := data.SlashCommandTriggerData.Interaction.AppPermissions; perms != 0 {
-			return perms, nil
+			serverPerms, err := bot.BotPermissions(gs, 0)
+			if err != nil {
+				return 0, err
+			}
+
+			return dstate.InteractionPermissions(perms, serverPerms), nil
 		}
 	}
 
 	return bot.BotPermissions(gs, data.ChannelID)
+}
+
+// AdminOrPerm checks if the member running the command has all of the needed permissions in the current channel or is an admin
+func AdminOrPerm(data *dcmd.Data, needed int64) (bool, error) {
+	if data.TriggerType == dcmd.TriggerTypeSlashCommands {
+		return bot.AdminOrPermInteraction(data.SlashCommandTriggerData.Interaction, needed)
+	}
+
+	return bot.AdminOrPermMS(data.GuildData.GS.ID, data.ChannelID, data.GuildData.MS, needed)
 }
 
 func roleNames(gs *dstate.GuildSet) map[int64]string {

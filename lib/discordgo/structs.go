@@ -1050,6 +1050,9 @@ type Member struct {
 	// The time at which the member's timeout will expire.
 	// Time in the past or nil if the user is not timed out.
 	CommunicationDisabledUntil *time.Time `json:"communication_disabled_until"`
+
+	// The member's permissions in the channel, only set on members in interactions.
+	Permissions int64 `json:"permissions,string,omitempty"`
 }
 
 func (m *Member) GetGuildID() int64 {

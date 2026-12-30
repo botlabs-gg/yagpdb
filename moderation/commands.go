@@ -91,7 +91,7 @@ func MBaseCmdSecond(cmdData *dcmd.Data, reason string, reasonArgOptional bool, n
 
 	if !permsMet && neededPerm != 0 {
 		// Fallback to legacy permissions
-		hasPerms, err := bot.AdminOrPermMS(cmdData.GuildData.GS.ID, cmdData.ChannelID, member, neededPerm)
+		hasPerms, err := commands.AdminOrPerm(cmdData, neededPerm)
 		if err != nil || !hasPerms {
 			userError := fmt.Sprintf("The **%s** command requires the **%s** permission in this channel", cmdName, common.StringPerms[neededPerm])
 			if additionalPermRolesAvailable {
