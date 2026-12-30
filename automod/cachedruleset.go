@@ -2,6 +2,8 @@ package automod
 
 import (
 	"encoding/json"
+	"sync"
+	"sync/atomic"
 
 	"emperror.dev/errors"
 	"github.com/botlabs-gg/yagpdb/v2/automod/models"
@@ -30,6 +32,10 @@ type ParsedPart struct {
 
 	Part           RulePart
 	ParsedSettings any
+
+	// only used by effects
+	disabled atomic.Bool
+	roleMu   sync.Mutex
 }
 
 func ParseRuleset(rs *models.AutomodRuleset) (*ParsedRuleset, error) {
@@ -96,6 +102,7 @@ func ParseRuleData(rule *models.AutomodRule) (*ParsedRule, error) {
 			Part:           partType,
 			ParsedSettings: dst,
 		}
+		p.disabled.Store(effectDisabledReason(v.Settings) != "")
 
 		switch RulePartType(v.Kind) {
 		case RulePartTrigger:

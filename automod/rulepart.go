@@ -179,6 +179,9 @@ type TriggeredRuleData struct {
 	// not present when checking rs conditions
 	CurrentRule *ParsedRule
 
+	// only present when applying effects
+	CurrentEffect *ParsedPart
+
 	// not present when checking conditions
 	TriggeredRules    []*ParsedRule
 	ActivatedTriggers []*ParsedPart

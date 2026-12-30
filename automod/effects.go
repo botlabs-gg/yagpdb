@@ -675,6 +675,24 @@ func (rv *ResetViolationsEffect) Apply(ctxData *TriggeredRuleData, settings any)
 
 /////////////////////////////////////////////////////////////
 
+type roleChange struct {
+	GuildID, UserID, RoleID int64
+	Added                   bool
+}
+
+// pendingRoleChanges holds the role changes waiting on discord. Messages sent before a change goes through still carry
+// the old roles, so without this every one of them would queue the same request.
+var pendingRoleChanges sync.Map
+
+func (r roleChange) begin() bool {
+	_, pending := pendingRoleChanges.LoadOrStore(r, struct{}{})
+	return !pending
+}
+
+func (r roleChange) end() {
+	pendingRoleChanges.Delete(r)
+}
+
 type GiveRoleEffect struct{}
 
 type GiveRoleEffectData struct {
@@ -727,13 +745,14 @@ func (gf *GiveRoleEffect) Apply(ctxData *TriggeredRuleData, settings any) error 
 		return nil
 	}
 
-	err := common.AddRoleDS(ctxData.MS, settingsCast.Role)
-	if err != nil {
-		if code, _ := common.DiscordError(err); code != 0 {
-			return nil // discord responded with a proper error, we know that it didn't break
-		}
+	change := roleChange{GuildID: ctxData.GS.ID, UserID: ctxData.MS.User.ID, RoleID: settingsCast.Role, Added: true}
+	if !change.begin() {
+		return nil
+	}
+	defer change.end()
 
-		// discord was not the cause of the error, in some cases even if the gateway times out the action is performed so just in case, scehdule the role removal
+	if !ctxData.CurrentEffect.changeRole(ctxData.GS, ctxData.MS, settingsCast.Role, common.AddRoleDS) {
+		return nil
 	}
 
 	if settingsCast.Duration > 0 {
@@ -800,13 +819,14 @@ func (rf *RemoveRoleEffect) Apply(ctxData *TriggeredRuleData, settings any) erro
 		return nil
 	}
 
-	err := common.RemoveRoleDS(ctxData.MS, settingsCast.Role)
-	if err != nil {
-		if code, _ := common.DiscordError(err); code != 0 {
-			return nil // discord responded with a proper error, we know that it didn't break
-		}
+	change := roleChange{GuildID: ctxData.GS.ID, UserID: ctxData.MS.User.ID, RoleID: settingsCast.Role, Added: false}
+	if !change.begin() {
+		return nil
+	}
+	defer change.end()
 
-		// discord was not the cause of the error, in some cases even if the gateway times out the action is performed so just in case, scehdule the role add
+	if !ctxData.CurrentEffect.changeRole(ctxData.GS, ctxData.MS, settingsCast.Role, common.RemoveRoleDS) {
+		return nil
 	}
 
 	if settingsCast.Duration > 0 {

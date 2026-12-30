@@ -639,7 +639,10 @@ function submitForm(form, url, alertsOnly, button) {
 	navigate(url, "POST", serialized, false, true, alertsOnly, function (success) {
 		if (!isTest) {
 			markFormClean($(form)[0])
-			if (success && !lastAlertsHadError) $(form)[0]._yagTestBaseline = testSettingsSignature($(form)[0]);
+			if (success && !lastAlertsHadError) {
+				$(form)[0]._yagTestBaseline = testSettingsSignature($(form)[0]);
+				$(form).trigger("async-form-saved");
+			}
 		}
 		if (currentTab) {
 			$(".tabs a[href='" + currentTab + "']").tab("show");
