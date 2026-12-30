@@ -814,6 +814,7 @@ func WebLoadRuleSettings(r *http.Request, tmpl web.TemplateData, ruleset *models
 
 				// Convert to map for ease of use with index, can't unmarshal directly into interface{} because then it will use float64 for the snowflakes
 				m := structs.Map(dst)
+				m[disabledReasonKey] = effectDisabledReason(part.Settings)
 				ruleData[j] = m
 			}
 		}

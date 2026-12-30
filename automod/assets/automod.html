@@ -449,6 +449,11 @@ $(function(){
         }
     }
 
+    // Saving a rule turns its disabled effects back on, but doesn't reload the page.
+    $(document).off('async-form-saved.automod').on('async-form-saved.automod', function(evt){
+        $(evt.target).find(".automod-disabled-note").remove()
+    })
+
     $(document).off('click', '.automod-delete-rule-part')
     $(document).on('click', '.automod-delete-rule-part', function(evt){
         var rowElem = $(evt.target).closest(".automod-rule-row")
@@ -666,6 +671,9 @@ $(function(){
             </div>
         </div>
         {{end}}
+        {{if eq .kind "effect"}}{{with index .settings "DisabledReason"}}
+        <p class="text-warning mb-0 automod-disabled-note"><i class="fas fa-exclamation-triangle"></i> Disabled, because {{.}}. Fix this, then save the rule to turn it back on.</p>
+        {{end}}{{end}}
     </td>
     <td>
         <div class="btn-group">

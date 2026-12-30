@@ -482,6 +482,10 @@ func (p *Plugin) RulesetRulesTriggeredCondsPassed(ruleset *ParsedRuleset, trigge
 		ctxData.CurrentRule = rule
 
 		for _, effect := range rule.Effects {
+			if effect.disabled.Load() {
+				continue
+			}
+
 			if effect.Part.(Effect).IsRoleEffect() && ctxData.RoleEffectsApplied.Add(1) > maxRoleEffects {
 				droppedRoleEffects++
 				continue
@@ -495,7 +499,7 @@ func (p *Plugin) RulesetRulesTriggeredCondsPassed(ruleset *ParsedRuleset, trigge
 					}
 				}()
 
-				err := fx.Part.(Effect).Apply(ctx, fx.ParsedSettings)
+				err := fx.applyEffect(ctx)
 				if err != nil {
 					logger.WithError(err).WithField("guild", ruleset.RSModel.GuildID).WithField("part", fx.Part.Name()).Error("failed applying automod effect")
 				}
