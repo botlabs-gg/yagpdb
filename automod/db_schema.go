@@ -28,6 +28,8 @@ CREATE INDEX IF NOT EXISTS automod_rules_guild_idx ON automod_rules(guild_id);
 CREATE INDEX IF NOT EXISTS automod_rules_ruleset_idx ON automod_rules(ruleset_id);
 
 `, `
+ALTER TABLE automod_rules ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE;
+`, `
 CREATE TABLE IF NOT EXISTS automod_rule_data (
 	id BIGSERIAL PRIMARY KEY,
 	guild_id BIGINT NOT NULL,

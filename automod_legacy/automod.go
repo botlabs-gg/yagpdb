@@ -54,8 +54,8 @@ func (c Config) Name() string {
 
 func DefaultConfig() *Config {
 	return &Config{
-		Spam:    &SpamRule{NumMessages: 1, Within: 5},
-		Mention: &MentionRule{Treshold: 1},
+		Spam:    &SpamRule{NumMessages: 5, Within: 2},
+		Mention: &MentionRule{Treshold: 5},
 		Invite:  &InviteRule{},
 		Links:   &LinksRule{},
 		Sites:   &SitesRule{},

@@ -8,6 +8,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,9 +50,11 @@ var (
 	panelLogKeyUpdatedRuleset = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_updated_ruleset", FormatString: "Updated automod: Updated a ruleset"})
 	panelLogKeyRemovedRuleset = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_removed_ruleset", FormatString: "Updated automod: Removed a ruleset"})
 
-	panelLogKeyNewRule     = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_new_rule", FormatString: "Updated automod: Created a new rule"})
-	panelLogKeyUpdatedRule = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_updated_rule", FormatString: "Updated automod: Updated a rule"})
-	panelLogKeyRemovedRule = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_removed_rule", FormatString: "Updated automod: Removed a rule"})
+	panelLogKeyNewRule      = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_new_rule", FormatString: "Updated automod: Created a new rule"})
+	panelLogKeyUpdatedRule  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_updated_rule", FormatString: "Updated automod: Updated a rule"})
+	panelLogKeyRemovedRule  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_removed_rule", FormatString: "Updated automod: Removed a rule"})
+	panelLogKeyEnabledRule  = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_enabled_rule", FormatString: "Updated automod: Enabled the rule %s"})
+	panelLogKeyDisabledRule = cplogs.RegisterActionFormat(&cplogs.ActionFormat{Key: "automodv2_disabled_rule", FormatString: "Updated automod: Disabled the rule %s"})
 )
 
 func (p *Plugin) InitWeb() {
@@ -101,6 +104,8 @@ func (p *Plugin) InitWeb() {
 	rulesetMuxer.Handle(pat.Post("/new_rule"), web.ControllerPostHandler(p.handlePostAutomodCreateRule, getRulesetHandler, CreateRuleData{}))
 	rulesetMuxer.Handle(pat.Post("/rule/:ruleID/delete"), web.ControllerPostHandler(p.handlePostAutomodDeleteRule, getRulesetHandler, nil))
 	rulesetMuxer.Handle(pat.Post("/rule/:ruleID/update"), web.ControllerPostHandler(p.handlePostAutomodUpdateRule, getRulesetHandler, UpdateRuleData{}))
+	rulesetMuxer.Handle(pat.Post("/rule/:ruleID/enabled"), web.APIHandler(p.handlePostAutomodRuleEnabled))
+	rulesetMuxer.Handle(pat.Post("/check_rule"), web.APIHandler(p.handlePostAutomodCheckRule))
 }
 
 func (p *Plugin) handleGetAutomodIndex(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
@@ -120,6 +125,10 @@ func (p *Plugin) handleGetAutomodIndex(w http.ResponseWriter, r *http.Request) (
 	tmpl["AutomodRulesets"] = rulesets
 	tmpl["PartMap"] = RulePartMap
 	tmpl["PartList"] = RulePartList
+	tmpl["EditorParts"] = editorParts()
+	tmpl["MaxRuleParts"] = MaxRuleParts
+	tmpl["PartGroups"] = rulePartGroups
+	tmpl["RuleTemplates"] = ruleTemplates()
 
 	return tmpl, nil
 }
@@ -285,6 +294,15 @@ func (p *Plugin) currentRulesetMW(backupHandler http.Handler) func(http.Handler)
 				return ruleset.R.RulesetAutomodRules[i].ID < ruleset.R.RulesetAutomodRules[j].ID
 			})
 
+			for _, rule := range ruleset.R.RulesetAutomodRules {
+				if rule.R == nil {
+					rule.R = rule.R.NewStruct()
+				}
+				sort.Slice(rule.R.RuleAutomodRuleData, func(i, j int) bool {
+					return rule.R.RuleAutomodRuleData[i].ID < rule.R.RuleAutomodRuleData[j].ID
+				})
+			}
+
 			tmpl["CurrentRuleset"] = ruleset
 
 			WebLoadRuleSettings(r, tmpl, ruleset)
@@ -301,7 +319,8 @@ func (p *Plugin) handleGetAutomodRuleset(w http.ResponseWriter, r *http.Request)
 }
 
 type CreateRuleData struct {
-	Name string `valid:",1,50"`
+	Name     string `valid:",0,50,trimspace"`
+	Template string
 }
 
 func (p *Plugin) handlePostAutomodCreateRule(w http.ResponseWriter, r *http.Request) (web.TemplateData, error) {
@@ -325,15 +344,128 @@ func (p *Plugin) handlePostAutomodCreateRule(w http.ResponseWriter, r *http.Requ
 		GuildID:   g.ID,
 		RulesetID: ruleset.ID,
 		Name:      data.Name,
+		Enabled:   true,
 	}
 
-	err = rule.InsertG(r.Context(), boil.Infer())
-	if err == nil {
-		ruleset.R.RulesetAutomodRules = append(ruleset.R.RulesetAutomodRules, rule)
-		go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyNewRule))
+	var parts []*models.AutomodRuleDatum
+	if data.Template != "" {
+		template, ok := findRuleTemplate(data.Template)
+		if !ok {
+			return tmpl.AddAlerts(web.ErrorAlert("Unknown ready-made rule")), nil
+		}
+		if rule.Name == "" {
+			rule.Name = template.name
+		}
+
+		var alertChannel int64
+		if conf, err := moderation.FetchConfig(g.ID); err == nil {
+			alertChannel = conf.ActionChannel
+		}
+		botsIgnored := slices.ContainsFunc(ruleset.R.RulesetAutomodRulesetConditions, func(c *models.AutomodRulesetCondition) bool {
+			return c.TypeID == 209
+		})
+
+		parts, err = template.prepared(alertChannel, botsIgnored).models(g.ID)
+		if err != nil {
+			return tmpl, err
+		}
+
+		if _, ok, err := CheckLimits(common.PQ, rule, tmpl, parts); !ok || err != nil {
+			return tmpl, err
+		}
+	}
+	if rule.Name == "" {
+		rule.Name = "New rule"
 	}
 
-	return tmpl, err
+	tx, err := common.PQ.BeginTx(r.Context(), nil)
+	if err != nil {
+		return tmpl, err
+	}
+	if err := insertRule(r.Context(), tx, rule, parts); err != nil {
+		tx.Rollback()
+		return tmpl, err
+	}
+	if err := tx.Commit(); err != nil {
+		return tmpl, err
+	}
+
+	rule.R = rule.R.NewStruct()
+	rule.R.RuleAutomodRuleData = parts
+	ruleset.R.RulesetAutomodRules = append(ruleset.R.RulesetAutomodRules, rule)
+	WebLoadRuleSettings(r, tmpl, ruleset)
+	tmpl["NewRuleID"] = rule.ID
+
+	pubsub.EvictCacheSet(cachedRulesets, g.ID)
+	featureflags.MarkGuildDirty(g.ID)
+	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), panelLogKeyNewRule))
+
+	return tmpl, nil
+}
+
+func (p *Plugin) handlePostAutomodRuleEnabled(w http.ResponseWriter, r *http.Request) any {
+	g := web.ContextGuild(r.Context())
+	rule := findRule(r)
+	if rule == nil {
+		return web.NewPublicError("Unknown rule, maybe someone else deleted it in the meantime?")
+	}
+
+	rule.Enabled = r.FormValue("Enabled") == "true"
+	if _, err := rule.UpdateG(r.Context(), boil.Whitelist("enabled")); err != nil {
+		return err
+	}
+
+	pubsub.EvictCacheSet(cachedRulesets, g.ID)
+	featureflags.MarkGuildDirty(g.ID)
+
+	logKey := panelLogKeyDisabledRule
+	if rule.Enabled {
+		logKey = panelLogKeyEnabledRule
+	}
+	go cplogs.RetryAddEntry(web.NewLogEntryFromContext(r.Context(), logKey, cplogs.StringParam(rule.Name)))
+
+	return map[string]any{"ok": true}
+}
+
+func findRule(r *http.Request) *models.AutomodRule {
+	ruleset := r.Context().Value(CtxKeyCurrentRuleset).(*models.AutomodRuleset)
+	ruleID, _ := strconv.ParseInt(pat.Param(r, "ruleID"), 10, 64)
+	for _, rule := range ruleset.R.RulesetAutomodRules {
+		if rule.ID == ruleID {
+			return rule
+		}
+	}
+	return nil
+}
+
+type checkRuleResponse struct {
+	Conflicts []RuleConflict
+	Hints     map[int]string `json:",omitempty"`
+}
+
+func (p *Plugin) handlePostAutomodCheckRule(w http.ResponseWriter, r *http.Request) any {
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+
+	ruleset := r.Context().Value(CtxKeyCurrentRuleset).(*models.AutomodRuleset)
+	rule := checkedRule{
+		triggers:          checkedPartsFromForm(r.Form, "Triggers"),
+		conditions:        checkedPartsFromForm(r.Form, "Conditions"),
+		effects:           checkedPartsFromForm(r.Form, "Effects"),
+		rulesetConditions: checkedRulesetConditions(ruleset),
+	}
+
+	response := checkRuleResponse{Conflicts: findConflicts(rule)}
+	if r.Form.Has("HintKind") {
+		kind, _ := strconv.Atoi(r.Form.Get("HintKind"))
+		replaceIndex, err := strconv.Atoi(r.Form.Get("HintReplace"))
+		if err != nil {
+			replaceIndex = -1
+		}
+		response.Hints = pickerHints(rule, RulePartType(kind), replaceIndex)
+	}
+	return response
 }
 
 type UpdateRulesetData struct {
@@ -472,17 +604,7 @@ func (p *Plugin) handlePostAutomodUpdateRule(w http.ResponseWriter, r *http.Requ
 
 	// retrieve the ruleset and the rule were working on
 	ruleSet := r.Context().Value(CtxKeyCurrentRuleset).(*models.AutomodRuleset)
-	ruleIDStr := pat.Param(r, "ruleID")
-	parsedRuleID, _ := strconv.ParseInt(ruleIDStr, 10, 64)
-
-	var currentRule *models.AutomodRule
-	for _, v := range ruleSet.R.RulesetAutomodRules {
-		if v.ID == parsedRuleID {
-			currentRule = v
-			break
-		}
-	}
-
+	currentRule := findRule(r)
 	if currentRule == nil {
 		return tmpl.AddAlerts(web.ErrorAlert("Unknown rule, maybe someone else deleted it in the meantime?")), nil
 	}
@@ -559,11 +681,10 @@ func (p *Plugin) handlePostAutomodUpdateRule(w http.ResponseWriter, r *http.Requ
 }
 
 func CheckLimits(exec boil.ContextExecutor, rule *models.AutomodRule, tmpl web.TemplateData, parts []*models.AutomodRuleDatum) (newParts []*models.AutomodRuleDatum, ok bool, err error) {
-	// truncate to 20
 	newParts = parts
 	if len(newParts) > MaxRuleParts {
-		newParts = newParts[:MaxRuleParts]
-		tmpl.AddAlerts(web.WarningAlert("Truncated rule down to 20 triggers/conditions/effects, thats the max per rule."))
+		tmpl.AddAlerts(web.ErrorAlert(fmt.Sprintf("A rule can have at most %d triggers, conditions and effects in total, this one has %d. Nothing was saved.", MaxRuleParts, len(newParts))))
+		return newParts, false, nil
 	}
 
 	// Check number of message triggers and violation triggers
@@ -841,6 +962,12 @@ func WebLoadRuleSettings(r *http.Request, tmpl web.TemplateData, ruleset *models
 
 	}
 
+	conflicts := make(map[string][]RuleConflict, len(ruleset.R.RulesetAutomodRules))
+	for _, rule := range ruleset.R.RulesetAutomodRules {
+		conflicts[strconv.FormatInt(rule.ID, 10)] = savedRuleConflicts(ruleset, rule)
+	}
+
+	tmpl["RuleConflicts"] = conflicts
 	tmpl["RulePartData"] = parsedData
 	tmpl["RSPartData"] = parsedRSData
 }

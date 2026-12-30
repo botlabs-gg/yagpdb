@@ -28,6 +28,7 @@ type AutomodRule struct {
 	RulesetID      int64  `boil:"ruleset_id" json:"ruleset_id" toml:"ruleset_id" yaml:"ruleset_id"`
 	Name           string `boil:"name" json:"name" toml:"name" yaml:"name"`
 	TriggerCounter int64  `boil:"trigger_counter" json:"trigger_counter" toml:"trigger_counter" yaml:"trigger_counter"`
+	Enabled        bool   `boil:"enabled" json:"enabled" toml:"enabled" yaml:"enabled"`
 
 	R *automodRuleR `boil:"-" json:"-" toml:"-" yaml:"-"`
 	L automodRuleL  `boil:"-" json:"-" toml:"-" yaml:"-"`
@@ -39,12 +40,14 @@ var AutomodRuleColumns = struct {
 	RulesetID      string
 	Name           string
 	TriggerCounter string
+	Enabled        string
 }{
 	ID:             "id",
 	GuildID:        "guild_id",
 	RulesetID:      "ruleset_id",
 	Name:           "name",
 	TriggerCounter: "trigger_counter",
+	Enabled:        "enabled",
 }
 
 var AutomodRuleTableColumns = struct {
@@ -53,12 +56,14 @@ var AutomodRuleTableColumns = struct {
 	RulesetID      string
 	Name           string
 	TriggerCounter string
+	Enabled        string
 }{
 	ID:             "automod_rules.id",
 	GuildID:        "automod_rules.guild_id",
 	RulesetID:      "automod_rules.ruleset_id",
 	Name:           "automod_rules.name",
 	TriggerCounter: "automod_rules.trigger_counter",
+	Enabled:        "automod_rules.enabled",
 }
 
 // Generated where
@@ -69,12 +74,14 @@ var AutomodRuleWhere = struct {
 	RulesetID      whereHelperint64
 	Name           whereHelperstring
 	TriggerCounter whereHelperint64
+	Enabled        whereHelperbool
 }{
 	ID:             whereHelperint64{field: "\"automod_rules\".\"id\""},
 	GuildID:        whereHelperint64{field: "\"automod_rules\".\"guild_id\""},
 	RulesetID:      whereHelperint64{field: "\"automod_rules\".\"ruleset_id\""},
 	Name:           whereHelperstring{field: "\"automod_rules\".\"name\""},
 	TriggerCounter: whereHelperint64{field: "\"automod_rules\".\"trigger_counter\""},
+	Enabled:        whereHelperbool{field: "\"automod_rules\".\"enabled\""},
 }
 
 // AutomodRuleRels is where relationship names are stored.
@@ -135,9 +142,9 @@ func (r *automodRuleR) GetRuleAutomodViolations() AutomodViolationSlice {
 type automodRuleL struct{}
 
 var (
-	automodRuleAllColumns            = []string{"id", "guild_id", "ruleset_id", "name", "trigger_counter"}
+	automodRuleAllColumns            = []string{"id", "guild_id", "ruleset_id", "name", "trigger_counter", "enabled"}
 	automodRuleColumnsWithoutDefault = []string{"guild_id", "ruleset_id", "name", "trigger_counter"}
-	automodRuleColumnsWithDefault    = []string{"id"}
+	automodRuleColumnsWithDefault    = []string{"id", "enabled"}
 	automodRulePrimaryKeyColumns     = []string{"id"}
 	automodRuleGeneratedColumns      = []string{}
 )

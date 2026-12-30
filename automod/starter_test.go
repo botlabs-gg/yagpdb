@@ -2,6 +2,7 @@ package automod
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -13,7 +14,7 @@ func TestStarterRulePartsMatchTheirTypes(t *testing.T) {
 		t.Fatalf("got %d rules, want 4", len(rules))
 	}
 
-	for _, rule := range rules {
+	for _, rule := range slices.Concat(rules, advancedRuleTemplates) {
 		if RulePartMap[rule.parts[0].typeID].Kind() != RulePartTrigger {
 			t.Errorf("%s: does not start with a trigger", rule.name)
 		}

@@ -106,8 +106,10 @@ func (mrc *MemberRolesCondition) IsMet(data *TriggeredRuleData, settings any) (b
 
 func (mrc *MemberRolesCondition) MergeDuplicates(data []any) any {
 	totalRoles := make([]int64, 0, 100)
+	requireAll := false
 	for _, dupe := range data {
 		cast := dupe.(*MemberRolesConditionData)
+		requireAll = requireAll || cast.RequireAllRoles
 	OUTER:
 		for _, r := range cast.Roles {
 			for _, existing := range totalRoles {
@@ -121,7 +123,7 @@ func (mrc *MemberRolesCondition) MergeDuplicates(data []any) any {
 		}
 	}
 
-	return &MemberRolesConditionData{Roles: totalRoles}
+	return &MemberRolesConditionData{Roles: totalRoles, RequireAllRoles: requireAll}
 }
 
 /////////////////////////////////////////////////////////////////
@@ -723,7 +725,8 @@ func (mf *MessageForwardCondition) UserSettings() []*SettingDef {
 
 func (mf *MessageForwardCondition) IsMet(data *TriggeredRuleData, settings any) (bool, error) {
 	if data.Message == nil {
-		return false, nil
+		// without a message there is no forward to ignore
+		return !mf.Forward, nil
 	}
 	if reference := data.Message.Reference(); reference != nil && reference.Type == discordgo.MessageReferenceTypeForward {
 		if mf.Forward {

@@ -44,7 +44,7 @@ func ParseRuleset(rs *models.AutomodRuleset) (*ParsedRuleset, error) {
 	}
 
 	result.ParsedConditions = make([]*ParsedPart, len(rs.R.RulesetAutomodRulesetConditions))
-	result.Rules = make([]*ParsedRule, len(rs.R.RulesetAutomodRules))
+	result.Rules = make([]*ParsedRule, 0, len(rs.R.RulesetAutomodRules))
 
 	for i, v := range rs.R.RulesetAutomodRulesetConditions {
 		partType := RulePartMap[v.TypeID]
@@ -64,13 +64,17 @@ func ParseRuleset(rs *models.AutomodRuleset) (*ParsedRuleset, error) {
 		}
 	}
 
-	for i, v := range rs.R.RulesetAutomodRules {
+	for _, v := range rs.R.RulesetAutomodRules {
+		if !v.Enabled {
+			continue
+		}
+
 		parsed, err := ParseRuleData(v)
 		if err != nil {
 			return nil, err
 		}
 
-		result.Rules[i] = parsed
+		result.Rules = append(result.Rules, parsed)
 	}
 
 	return result, nil
