@@ -18,26 +18,34 @@ func (f *fakeBotState) GetMember(int64, int64) *dstate.MemberState {
 	return f.member
 }
 
-func TestCanEditOverwrites(t *testing.T) {
+func TestEditableOverwritePerms(t *testing.T) {
 	const guildID, channelID, roleID, botID = 1, 2, 3, 4
+	const send, speak = discordgo.PermissionSendMessages, discordgo.PermissionVoiceSpeak
+	const wanted = send | speak
 	const viewAndManage = discordgo.PermissionViewChannel | discordgo.PermissionManageRoles
+
+	const text, voice = discordgo.ChannelTypeGuildText, discordgo.ChannelTypeGuildVoice
 
 	cases := []struct {
 		name        string
 		perms       int64
+		allowed     int64
 		denied      int64
 		channelType discordgo.ChannelType
 		hidden      bool
-		expected    bool
+		expected    int64
 	}{
-		{"text", viewAndManage, 0, discordgo.ChannelTypeGuildText, false, true},
-		{"not in state", viewAndManage, 0, discordgo.ChannelTypeGuildText, true, false},
-		{"not in state as admin", discordgo.PermissionAdministrator, 0, discordgo.ChannelTypeGuildText, true, false},
-		{"view denied", viewAndManage, discordgo.PermissionViewChannel, discordgo.ChannelTypeGuildCategory, false, false},
-		{"no manage roles", discordgo.PermissionViewChannel, 0, discordgo.ChannelTypeGuildText, false, false},
-		{"voice without connect", viewAndManage, 0, discordgo.ChannelTypeGuildVoice, false, false},
-		{"voice with connect", viewAndManage | discordgo.PermissionVoiceConnect, 0, discordgo.ChannelTypeGuildVoice, false, true},
-		{"admin", discordgo.PermissionAdministrator, discordgo.PermissionViewChannel, discordgo.ChannelTypeGuildVoice, false, true},
+		{"has everything", viewAndManage | wanted, 0, 0, text, false, wanted},
+		{"not in state", viewAndManage | wanted, 0, 0, text, true, 0},
+		{"not in state as admin", discordgo.PermissionAdministrator, 0, 0, text, true, 0},
+		{"view denied", viewAndManage | wanted, 0, discordgo.PermissionViewChannel, text, false, 0},
+		{"no manage roles", discordgo.PermissionViewChannel | wanted, 0, 0, text, false, 0},
+		{"manage roles denied in channel", viewAndManage | wanted, 0, discordgo.PermissionManageRoles, text, false, 0},
+		{"lacks speak", viewAndManage | send, 0, 0, text, false, send},
+		{"lacks speak but manage roles allowed in channel", viewAndManage | send, discordgo.PermissionManageRoles, 0, text, false, wanted},
+		{"voice without connect", viewAndManage | wanted, 0, 0, voice, false, 0},
+		{"voice with connect", viewAndManage | wanted | discordgo.PermissionVoiceConnect, 0, 0, voice, false, wanted},
+		{"admin", discordgo.PermissionAdministrator, 0, discordgo.PermissionManageRoles, voice, false, wanted},
 	}
 
 	oldState, oldUser := bot.State, common.BotUser
@@ -54,7 +62,7 @@ func TestCanEditOverwrites(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			channel := dstate.ChannelState{
 				ID: channelID, GuildID: guildID, Type: c.channelType,
-				PermissionOverwrites: []discordgo.PermissionOverwrite{{ID: guildID, Type: discordgo.PermissionOverwriteTypeRole, Deny: c.denied}},
+				PermissionOverwrites: []discordgo.PermissionOverwrite{{ID: guildID, Type: discordgo.PermissionOverwriteTypeRole, Allow: c.allowed, Deny: c.denied}},
 			}
 			gs := &dstate.GuildSet{
 				GuildState: dstate.GuildState{ID: guildID},
@@ -64,8 +72,8 @@ func TestCanEditOverwrites(t *testing.T) {
 				gs.Channels = []dstate.ChannelState{channel}
 			}
 
-			if got := canEditOverwrites(gs, channel); got != c.expected {
-				t.Errorf("got %t, expected %t", got, c.expected)
+			if got := editableOverwritePerms(gs, channel, wanted); got != c.expected {
+				t.Errorf("got %d, expected %d", got, c.expected)
 			}
 		})
 	}

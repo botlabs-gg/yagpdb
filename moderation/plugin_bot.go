@@ -342,12 +342,26 @@ func HandleChannelCreateUpdate(evt *eventsystem.EventData) (retry bool, err erro
 	return false, nil
 }
 
-func canEditOverwrites(gs *dstate.GuildSet, channel dstate.ChannelState) bool {
-	// errors for channels missing from state, which are the ones the bot cannot view
-	perms, err := bot.BotPermissions(gs, channel.ID)
-	if err != nil {
-		return false
+// editableOverwritePerms returns which of the wanted permissions discord lets the bot change in the channel's overwrites
+func editableOverwritePerms(gs *dstate.GuildSet, channel dstate.ChannelState, wanted int64) int64 {
+	// channels the bot cannot view are not in state
+	if gs.GetChannel(channel.ID) == nil {
+		return 0
 	}
+
+	ms, err := bot.GetMember(gs.ID, common.BotUser.ID)
+	if err != nil {
+		return 0
+	}
+
+	botID, roles := ms.User.ID, ms.Member.Roles
+	serverPerms := dstate.CalculateBasePermissions(gs.ID, gs.OwnerID, gs.Roles, botID, roles)
+	if serverPerms == dstate.AllPermissions {
+		return wanted
+	}
+
+	perms := dstate.ApplyChannelPermissions(serverPerms, gs.ID, channel.PermissionOverwrites, botID, roles)
+	perms = dstate.ApplyChannelManageRoles(perms, gs.ID, channel.PermissionOverwrites, botID, roles)
 
 	required := discordgo.PermissionManageRoles | discordgo.PermissionViewChannel
 	if channel.Type == discordgo.ChannelTypeGuildVoice || channel.Type == discordgo.ChannelTypeGuildStageVoice {
@@ -355,7 +369,16 @@ func canEditOverwrites(gs *dstate.GuildSet, channel dstate.ChannelState) bool {
 		required |= discordgo.PermissionVoiceConnect
 	}
 
-	return perms&required == required
+	if perms&required != required {
+		return 0
+	}
+
+	// only permissions the bot has itself can be changed, unless an overwrite in the channel grants it Manage Roles
+	if dstate.ApplyChannelManageRoles(0, gs.ID, channel.PermissionOverwrites, botID, roles) != 0 {
+		return wanted
+	}
+
+	return wanted & (serverPerms | perms)
 }
 
 func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) {
@@ -365,7 +388,7 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 	}
 
 	gs := bot.State.GetGuild(channel.GuildID)
-	if gs == nil || !canEditOverwrites(gs, channel) {
+	if gs == nil {
 		return
 	}
 
@@ -383,6 +406,12 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 	if config.MuteDisallowReactionAdd {
 		MuteDeniedChannelPermsFinal = MuteDeniedChannelPermsFinal | discordgo.PermissionAddReactions
 	}
+
+	MuteDeniedChannelPermsFinal = editableOverwritePerms(gs, channel, MuteDeniedChannelPermsFinal)
+	if MuteDeniedChannelPermsFinal == 0 {
+		return
+	}
+
 	allows := int64(0)
 	denies := MuteDeniedChannelPermsFinal
 	changed := true
