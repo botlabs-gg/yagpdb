@@ -26,21 +26,25 @@ const (
 	roleTriggerCooldownSeconds        = 300
 )
 
-func keyRoleTriggerCooldown(guildID, userID, roleID int64) string {
-	return fmt.Sprintf("custom_command_role_trigger_cd:%d:%d:%d", guildID, userID, roleID)
+func keyRoleTriggerCooldown(guildID, userID, roleID int64, added bool) string {
+	direction := -1
+	if added {
+		direction = 1
+	}
+	return fmt.Sprintf("custom_command_role_trigger_cd:%d:%d:%d:%d", guildID, userID, roleID, direction)
 }
 
-func checkRoleTriggerCooldown(guildID, userID, roleID int64) (bool, error) {
+func checkRoleTriggerCooldown(guildID, userID, roleID int64, added bool) (bool, error) {
 	var exists int
-	err := common.RedisPool.Do(radix.Cmd(&exists, "EXISTS", keyRoleTriggerCooldown(guildID, userID, roleID)))
+	err := common.RedisPool.Do(radix.Cmd(&exists, "EXISTS", keyRoleTriggerCooldown(guildID, userID, roleID, added)))
 	if err != nil {
 		return false, err
 	}
 	return exists == 0, nil
 }
 
-func setRoleTriggerCooldown(guildID, userID, roleID int64, duration int) error {
-	return common.RedisPool.Do(radix.FlatCmd(nil, "SETEX", keyRoleTriggerCooldown(guildID, userID, roleID), duration, "1"))
+func setRoleTriggerCooldown(guildID, userID, roleID int64, added bool, duration int) error {
+	return common.RedisPool.Do(radix.FlatCmd(nil, "SETEX", keyRoleTriggerCooldown(guildID, userID, roleID, added), duration, "1"))
 }
 
 var cachedCommandsRoleTrigger = common.CacheSet.RegisterSlot("custom_commands_role_trigger", nil, int64(0))
@@ -201,7 +205,7 @@ func handleGuildAuditLogEntryCreate(evt *eventsystem.EventData) {
 
 	for _, roleChange := range roleChanges {
 		// Check cooldown
-		canTrigger, err := checkRoleTriggerCooldown(data.GuildID, targetUserID, roleChange.roleID)
+		canTrigger, err := checkRoleTriggerCooldown(data.GuildID, targetUserID, roleChange.roleID, roleChange.added)
 		if err != nil {
 			logger.WithField("guild", data.GuildID).WithField("TargetUserID", targetUserID).WithField("RoleID", roleChange.roleID).WithError(err).Warn("failed checking role trigger cooldown")
 			continue
@@ -255,7 +259,7 @@ func handleGuildAuditLogEntryCreate(evt *eventsystem.EventData) {
 			cooldown = roleTriggerCooldownSecondsPremium
 		}
 
-		if err := setRoleTriggerCooldown(data.GuildID, targetUserID, roleChange.roleID, cooldown); err != nil {
+		if err := setRoleTriggerCooldown(data.GuildID, targetUserID, roleChange.roleID, roleChange.added, cooldown); err != nil {
 			logger.WithField("guild", data.GuildID).WithField("TargetUserID", targetUserID).WithField("RoleID", roleChange.roleID).WithError(err).Warn("failed setting role trigger cooldown")
 			continue
 		}
