@@ -16,6 +16,12 @@ const ChannelPermsMask = ^(discordgo.PermissionAdministrator |
 	discordgo.PermissionKickMembers |
 	discordgo.PermissionBanMembers)
 
+// InteractionPermissions merges the channel permissions discord sends in interactions with the member's server permissions,
+// as server wide actions such as assigning roles are not affected by channel overwrites
+func InteractionPermissions(channelPerms int64, serverPerms int64) int64 {
+	return channelPerms&ChannelPermsMask | serverPerms&^ChannelPermsMask
+}
+
 // CalculatePermissions calculates the full permissions of a user
 func CalculatePermissions(g *GuildState, guildRoles []discordgo.Role, overwrites []discordgo.PermissionOverwrite, memberID int64, roles []int64) (perms int64) {
 	perms = CalculateBasePermissions(g.ID, g.OwnerID, guildRoles, memberID, roles)

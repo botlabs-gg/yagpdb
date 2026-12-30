@@ -15,7 +15,6 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/bot/eventsystem"
 	"github.com/botlabs-gg/yagpdb/v2/common"
 	"github.com/botlabs-gg/yagpdb/v2/lib/discordgo"
-	"github.com/botlabs-gg/yagpdb/v2/lib/dstate"
 	"github.com/botlabs-gg/yagpdb/v2/moderation/models"
 	"github.com/volatiletech/null/v8"
 	"github.com/volatiletech/sqlboiler/v4/boil"
@@ -238,7 +237,7 @@ func banAppealReviewDeniedReason(config *Config, ic *discordgo.InteractionCreate
 		return ""
 	}
 
-	hasPerms, err := bot.AdminOrPermMS(ic.GuildID, ic.ChannelID, dstate.MemberStateFromMember(ic.Member), discordgo.PermissionBanMembers)
+	hasPerms, err := bot.AdminOrPermInteraction(&ic.Interaction, discordgo.PermissionBanMembers)
 	if err != nil || !hasPerms {
 		return "You need the **Ban Members** permission, or a role allowed to use the ban commands, to decide appeals."
 	}

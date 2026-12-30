@@ -113,15 +113,32 @@ func AdminOrPermMS(guildID int64, channelID int64, ms *dstate.MemberState, neede
 		return false, err
 	}
 
-	if needed != 0 && perms&int64(needed) == int64(needed) {
-		return true, nil
+	return isAdminOrHasPerms(perms, needed), nil
+}
+
+// AdminOrPermInteraction is the same as AdminOrPermMS but for the member that triggered the interaction,
+// which also works in channels the bot cannot view
+func AdminOrPermInteraction(interaction *discordgo.Interaction, needed int64) (bool, error) {
+	guild := State.GetGuild(interaction.GuildID)
+	if guild == nil {
+		return false, ErrGuildNotFound
 	}
 
-	if perms&discordgo.PermissionManageGuild != 0 || perms&discordgo.PermissionAdministrator != 0 {
-		return true, nil
+	member := interaction.Member
+	if guild.GetChannelOrThread(interaction.ChannelID) != nil {
+		return AdminOrPermMS(guild.ID, interaction.ChannelID, dstate.MemberStateFromMember(member), needed)
 	}
 
-	return false, nil
+	serverPerms := dstate.CalculateBasePermissions(guild.ID, guild.OwnerID, guild.Roles, member.User.ID, member.Roles)
+	return isAdminOrHasPerms(dstate.InteractionPermissions(member.Permissions, serverPerms), needed), nil
+}
+
+func isAdminOrHasPerms(perms int64, needed int64) bool {
+	if needed != 0 && perms&needed == needed {
+		return true
+	}
+
+	return perms&(discordgo.PermissionManageGuild|discordgo.PermissionAdministrator) != 0
 }
 
 // RoleMemberCount returns the number of members with the role, the counts of all roles in a guild are cached together for a minute

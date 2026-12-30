@@ -385,7 +385,10 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 	}
 
 	if changed {
-		common.BotSession.ChannelPermissionSet(channel.ID, config.MuteRole, discordgo.PermissionOverwriteTypeRole, allows, denies)
+		err := common.BotSession.ChannelPermissionSet(channel.ID, config.MuteRole, discordgo.PermissionOverwriteTypeRole, allows, denies)
+		if err != nil {
+			logger.WithError(err).WithField("guild", channel.GuildID).WithField("channel", channel.ID).Warn("failed updating mute role overwrite")
+		}
 	}
 }
 

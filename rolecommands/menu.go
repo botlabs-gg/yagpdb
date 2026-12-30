@@ -126,12 +126,7 @@ func cmdFuncRoleMenuCreate(parsed *dcmd.Data) (any, error) {
 		// set up the message if not provided
 		msg, err = common.BotSession.ChannelMessageSend(parsed.ChannelID, "Role menu\nSetting up...")
 		if err != nil {
-			_, dErr := common.DiscordError(err)
-			errStr := "Failed creating the menu message, check the permissions on the channel"
-			if dErr != "" {
-				errStr += ", Discord responded with: " + dErr
-			}
-			return errStr, err
+			return sendFailedResponse("menu message", err), err
 		}
 
 		model.MessageID = msg.ID
@@ -152,8 +147,37 @@ func cmdFuncRoleMenuCreate(parsed *dcmd.Data) (any, error) {
 	ClearRolemenuCache(parsed.GuildData.GS.ID)
 	recentMenusTracker.AddMenu(model.MessageID)
 	resp, err := NextRoleMenuSetupStep(parsed.Context(), model, true)
-	updateSetupMessage(parsed.Context(), model, resp)
+	if sendErr := updateSetupMessage(parsed.Context(), model, resp); sendErr != nil {
+		// remove the menu so that create can be used on the message again
+		if _, err := model.DeleteG(parsed.Context()); err != nil {
+			return nil, err
+		}
+		ClearRolemenuCache(parsed.GuildData.GS.ID)
+
+		return sendFailedResponse("setup message", sendErr), nil
+	}
+
 	return nil, err
+}
+
+func sendFailedResponse(what string, err error) string {
+	resp := "Failed creating the " + what + ", check the permissions on the channel"
+	if _, dErr := common.DiscordError(err); dErr != "" {
+		resp += ", Discord responded with: " + dErr
+	}
+
+	return resp
+}
+
+// cancelMenuEdit makes an existing menu usable again after its setup message could not be sent
+func cancelMenuEdit(ctx context.Context, menu *models.RoleMenu, sendErr error) (any, error) {
+	menu.State = RoleMenuStateDone
+	if _, err := menu.UpdateG(ctx, boil.Whitelist("state")); err != nil {
+		return nil, err
+	}
+	ClearRolemenuCache(menu.GuildID)
+
+	return sendFailedResponse("setup message", sendErr), nil
 }
 
 func cmdFuncRoleMenuUpdate(parsed *dcmd.Data) (any, error) {
@@ -204,7 +228,9 @@ func UpdateMenu(parsed *dcmd.Data, menu *models.RoleMenu) (any, error) {
 	// Add all mising options
 	resp, err := NextRoleMenuSetupStep(parsed.Context(), menu, false)
 	if resp != "" {
-		createSetupMessage(parsed.Context(), menu, resp, true)
+		if sendErr := createSetupMessage(parsed.Context(), menu, resp, true); sendErr != nil {
+			return cancelMenuEdit(parsed.Context(), menu, sendErr)
+		}
 	}
 	ClearRolemenuCache(parsed.GuildData.GS.ID)
 	return nil, err
@@ -823,7 +849,11 @@ func cmdFuncRoleMenuEditOption(data *dcmd.Data) (any, error) {
 
 	ClearRolemenuCache(data.GuildData.GS.ID)
 
-	createSetupMessage(data.Context(), menu, "React on the emoji for the option you want to change", true)
+	err = createSetupMessage(data.Context(), menu, "React on the emoji for the option you want to change", true)
+	if err != nil {
+		return cancelMenuEdit(data.Context(), menu, err)
+	}
+
 	return nil, nil
 }
 
@@ -951,35 +981,34 @@ func MenuReactedNotDone(ctx context.Context, gs *dstate.GuildSet, rm *models.Rol
 	return "", nil
 }
 
-func updateSetupMessage(ctx context.Context, rm *models.RoleMenu, msgContents string) {
+func updateSetupMessage(ctx context.Context, rm *models.RoleMenu, msgContents string) error {
 	msgContents = msgContents + "\n\n*This message will be updated with new info throughout the setup.*"
 
 	if rm.SetupMSGID == 0 {
-		createSetupMessage(ctx, rm, msgContents, true)
-		return
+		return createSetupMessage(ctx, rm, msgContents, true)
 	}
 
 	// if this is a old message, then don't reuse it
 	msgAge := bot.SnowflakeToTime(rm.SetupMSGID)
 	if msgAge.Before(time.Now().Add(-time.Hour)) {
-		createSetupMessage(ctx, rm, msgContents, true)
-		return
+		return createSetupMessage(ctx, rm, msgContents, true)
 	}
 
 	_, err := common.BotSession.ChannelMessageEdit(rm.ChannelID, rm.SetupMSGID, msgContents)
 	if err != nil {
-		createSetupMessage(ctx, rm, msgContents, true)
-		return
+		return createSetupMessage(ctx, rm, msgContents, true)
 	}
+
+	return nil
 }
 
-func createSetupMessage(ctx context.Context, rm *models.RoleMenu, msgContents string, updateModel bool) {
+func createSetupMessage(ctx context.Context, rm *models.RoleMenu, msgContents string, updateModel bool) error {
 	msgContents = "**Rolemenu setup:** " + msgContents
 
 	msg, err := common.BotSession.ChannelMessageSend(rm.ChannelID, msgContents)
 	if err != nil {
 		logger.WithError(err).WithField("rm_id", rm.MessageID).WithField("guild", rm.GuildID).Error("failed creating setup message for menu")
-		return
+		return err
 	}
 
 	recentMenusTracker.AddMenu(msg.ID)
@@ -991,6 +1020,8 @@ func createSetupMessage(ctx context.Context, rm *models.RoleMenu, msgContents st
 			logger.WithError(err).WithField("rm_id", rm.MessageID).WithField("guild", rm.GuildID).Error("failed upating menu model")
 		}
 	}
+
+	return nil
 }
 
 func OptionName(gs *dstate.GuildSet, opt *models.RoleMenuOption) string {
