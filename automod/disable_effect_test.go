@@ -154,7 +154,7 @@ func TestMissingPermissionsDisablesRoleEffect(t *testing.T) {
 	if err := ruleset.InsertG(ctx, boil.Infer()); err != nil {
 		t.Fatal(err)
 	}
-	rule := &models.AutomodRule{GuildID: 1, RulesetID: ruleset.ID, Name: "rule"}
+	rule := &models.AutomodRule{GuildID: 1, RulesetID: ruleset.ID, Name: "rule", Enabled: true}
 	if err := rule.InsertG(ctx, boil.Infer()); err != nil {
 		t.Fatal(err)
 	}

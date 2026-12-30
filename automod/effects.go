@@ -566,7 +566,7 @@ func (warn *WarnUserEffect) Apply(ctxData *TriggeredRuleData, settings any) erro
 }
 
 func (warn *WarnUserEffect) MergeDuplicates(data []any) any {
-	return nil // no user data
+	return data[0]
 }
 
 /////////////////////////////////////////////////////////////

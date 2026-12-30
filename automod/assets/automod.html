@@ -9,52 +9,117 @@
 
 <style>
 /* yes style is allowed in <body> as of around 2013 or something*/
-.automod-rule-part-table{
-    padding-top: 5px;
-    padding-bottom: 5px;
-    margin-top: 5px;
-    margin-bottom: 5px;
+.automod-rule-row{
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+    row-gap: 8px;
+    align-items: start;
+    padding: 8px 0;
 }
 
-.automod-options-column > div {
-   margin-top: 5px;
+.automod-rule-row + .automod-rule-row{
+    border-top: 1px solid rgba(128, 128, 128, .2);
 }
 
-@media(min-width: 1024px) {
-    .automod-type-column {
-        width: 17em;
+.automod-pick-type{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: auto;
+    cursor: pointer;
+}
+
+.automod-options-column{
+    grid-column: 1 / -1;
+}
+
+.automod-option{
+    display: grid;
+    column-gap: 10px;
+    align-items: center;
+}
+
+.automod-option + .automod-option{
+    margin-top: 8px;
+}
+
+.automod-option-bool{
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.automod-option .help-block{
+    grid-column: 1 / -1;
+}
+
+@media(min-width: 1200px) {
+    .automod-rule-row{
+        grid-template-columns: 18em auto minmax(0, 1fr);
+        column-gap: 15px;
     }
 
     .automod-options-column{
-        width: calc(100% - 20em);
+        grid-column: auto;
+    }
+
+    .automod-option{
+        grid-template-columns: 15em minmax(0, 40em);
+        min-height: 38px;
+    }
+
+    .automod-option .help-block{
+        grid-column: 2;
+    }
+
+    .automod-part-notes p, .automod-disabled-note{
+        padding-top: 6px;
     }
 }
 
-@media(max-width: 1023px) {
-    .automod-type-column {
-        width: 12em;
-    }
-
-    .automod-options-column{
-        width: calc(100% - 15em);
-    }
-    .automod-options-column > div {
-        margin-bottom: 2em;
-    }
-
-    .form-check{
-      min-height: 1em;
-      margin-bottom: 1em;
-    }
+.automod-rule-summary, #automod-ruleset-summary{
+    overflow-wrap: anywhere;
 }
 
-.automod-delete-column{
-    width: 2.5em;
+.tab-content hr, .automod-rule hr{
+    background: rgba(128, 128, 128, .35);
 }
 
-table{
-    /*So turns out, apple devices does not like this?*/
-    /*table-layout: fixed;*/
+.automod-rule{
+    scroll-margin-top: 130px;
+}
+
+.automod-open-header{
+    cursor: pointer;
+}
+
+.automod-open-body[hidden]{
+    display: none;
+}
+
+.automod-limit-note:empty{
+    display: none;
+}
+
+.automod-picker{
+    max-width: 45em;
+}
+
+.automod-picker .dropdown-menu{
+    color: inherit;
+    max-height: 350px;
+    overflow-y: auto;
+}
+
+.automod-picker .dropdown-divider{
+    border-color: rgba(128, 128, 128, .35);
+}
+
+.automod-picker .dropdown-item{
+    color: inherit;
+}
+
+.automod-picker .dropdown-item:hover, .automod-picker .dropdown-item:focus{
+    background: rgba(128, 128, 128, .2);
 }
 
 </style>
@@ -85,58 +150,51 @@ table{
                     <!-- /.row -->
                     <div class="row">
                         <div class="col-lg-12">
-                            <form action="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/update" method="post" data-async-form>
-                                <!-- Modify ruleset -->
-                                <h4>Ruleset settings</h4>
-                                <div class="form-group">
-                                    <label for="automod-rs-name">Name</label>
-                                    <input type="text" class="form-control" id="automod-rs-name" name="Name" value="{{.CurrentRuleset.Name}}">
+                            <form action="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/update" method="post" id="automod-ruleset" data-async-form>
+                                <div class="d-flex align-items-center automod-open-header">
+                                    <button type="button" class="btn btn-default btn-sm mr-3 automod-open" aria-expanded="false" aria-controls="automod-ruleset-settings" aria-label="Edit ruleset settings"><i class="fas fa-chevron-down"></i></button>
+                                    <div>
+                                        <h4 class="my-0">Ruleset settings</h4>
+                                        <small id="automod-ruleset-summary"></small>
+                                    </div>
                                 </div>
-                                {{checkbox "Enabled" "automod-rs-enable" `Enable ruleset?` .CurrentRuleset.Enabled}}
-                                <p class="help-block">Can also be toggled on/off using the <code>automod toggle {{.CurrentRuleset.Name}}</code> command.</p>
-                                <hr />
-                                
-                                <div class="automod-rule-part-table" data-automod-part-type=1>
-                                    <b>Ruleset scoped conditions</b>
-                                    <table class="table table-sm mb-0">
-                                        <thead>
-                                            <tr>
-                                                <th class="automod-type-column">Type</th>
-                                                <th class="automod-options-column">Options</th>
-                                                <th class="automod-delete-column">-</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {{$dot := .}}
-                                            {{range $i, $jv := .CurrentRuleset.R.RulesetAutomodRulesetConditions}}{{if eq .Kind 1}}
-                                            {{$settings := index $dot.RSPartData $i}}
-                                            {{$partType := index $dot.PartMap .TypeID}}
-                                            {{mTemplate "automod_rule_part_row" "dot" $dot "partIndex" $i "settings" $settings "partType" $partType "part" . "kind" "condition"}}
-                                            {{end}}{{end}}
-                                        </tbody>
-                                    </table>
-                                    <button type="button" class="btn btn-primary btn-sm automod-add-rule-part">+</button>
+                                <div class="automod-open-body pt-3" id="automod-ruleset-settings" hidden>
+                                    <div class="form-group">
+                                        <label for="automod-rs-name">Name</label>
+                                        <input type="text" class="form-control" id="automod-rs-name" name="Name" value="{{.CurrentRuleset.Name}}">
+                                    </div>
+                                    {{checkbox "Enabled" "automod-rs-enable" `Enable ruleset?` .CurrentRuleset.Enabled}}
+                                    <p class="help-block">Can also be toggled on/off using the <code>automod toggle {{.CurrentRuleset.Name}}</code> command.</p>
+                                    {{mTemplate "automod_part_list" "dot" . "parts" .CurrentRuleset.R.RulesetAutomodRulesetConditions "settings" .RSPartData "kind" 1 "prefix" "Conditions" "title" "Ruleset scoped conditions" "help" "every rule here needs all of these"}}
+                                    <button class="btn btn-success mt-3" type="submit">Save</button>
+                                    <button class="btn btn-danger mt-3" type="submit" formaction="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/delete">Delete entire ruleset</button>
                                 </div>
-                                <button class="btn btn-success" type="submit">Save</button>
-                                <button class="btn btn-danger" type="submit" formaction="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/delete">Delete entire ruleset</button>
                             </form>
-                        </div>
-                        <!-- /.col-lg-12 -->
-                    </div>
-                    <hr />
-                    <!-- /.row -->
-                    <div class="row">
-                        <div class="col-lg-12">
-                            <!-- Add new rule -->
-                            <h4>Create a new rule</h4>
-                            <form action="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/new_rule" method="post" data-async-form>
-                                <div class="form-group">
-                                    <label for="am-new-ruleset-name">Name</label>
-                                    <input type="text" name="Name" id="am-new-ruleset-name" class="form-control">
+                            <hr class="my-3">
+                            <form action="/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/new_rule" method="post" id="automod-new-rule" class="no-unsaved-popup" data-async-form>
+                                <div class="form-row align-items-end">
+                                    <div class="col-md mb-2">
+                                        <label for="automod-new-rule-template">Create a new rule from</label>
+                                        <select class="form-control" id="automod-new-rule-template" name="Template">
+                                            <option value="">Blank rule</option>
+                                            {{range .RuleTemplates}}
+                                            <optgroup label="────────────"></optgroup>
+                                            {{range .}}
+                                            <option value="{{.Key}}" data-description="{{.Description}}">{{.Name}}</option>
+                                            {{end}}
+                                            {{end}}
+                                        </select>
+                                    </div>
+                                    <div class="col-md mb-2">
+                                        <label for="am-new-ruleset-name">Name</label>
+                                        <input type="text" name="Name" id="am-new-ruleset-name" class="form-control" maxlength="50" placeholder="Optional">
+                                    </div>
+                                    <div class="col-md-auto mb-2">
+                                        <button type="submit" class="btn btn-primary">Create</button>
+                                    </div>
                                 </div>
-                                <button type="submit" class="btn btn-primary">Create</button>
+                                <p class="help-block mb-0" id="automod-new-rule-description"></p>
                             </form>
-
                         </div>
                         <!-- /.col-lg-12 -->
                     </div>
@@ -161,7 +219,7 @@ table{
                                     <label for="am-new-ruleset-name">Name</label>
                                     <input type="text" name="Name" id="am-new-ruleset-name" class="form-control">
                                 </div>
-                                <button type="submit" class="btn btn-success">Create</button>
+                                <button type="submit" class="btn btn-success mt-3">Create</button>
                             </form>
                         </div>
                         <!-- /.col-lg-12 -->
@@ -176,7 +234,7 @@ table{
                                     <label for="am-new-ruleset-name">Name</label>
                                     <input type="text" name="Name" id="am-new-ruleset-name" class="form-control">
                                 </div>
-                                <button type="submit" class="btn btn-success">Create</button>
+                                <button type="submit" class="btn btn-success mt-3">Create</button>
                             </form>
                         </div>
                         <!-- /.col-lg-12 -->
@@ -217,88 +275,46 @@ table{
 </div>
 {{$dot := .}}
 {{if .CurrentRuleset}}
-{{range $i, $rule := .CurrentRuleset.R.RulesetAutomodRules}}
-<div class="row">
+<div class="row mt-0 pt-0">
     <div class="col">
-        <form action="/manage/{{$dot.ActiveGuild.ID}}/automod/ruleset/{{$dot.CurrentRuleset.ID}}/rule/{{.ID}}/update" method="post" data-async-form data-async-form-alertsonly>
+        {{range $i, $rule := .CurrentRuleset.R.RulesetAutomodRules}}
+        {{$ruleURL := joinStr "" "/manage/" $dot.ActiveGuild.ID "/automod/ruleset/" $dot.CurrentRuleset.ID "/rule/" .ID}}
+        {{$parts := .R.RuleAutomodRuleData}}
+        {{$settings := index $dot.RulePartData $i}}
+        <form action="{{$ruleURL}}/update" method="post" class="automod-rule pb-2" data-rule-id="{{.ID}}" data-async-form data-async-form-alertsonly>
             <!-- Pressing enter uses the first button for some reason -->
             <button class="hidden" type="submit"></button>
 
             <section class="card card-featured card-featured-warning">
-                <header class="card-header">
-                    <div class="pull-right">
-                        <button type="submit" class="btn btn-danger" formaction="/manage/{{$dot.ActiveGuild.ID}}/automod/ruleset/{{$dot.CurrentRuleset.ID}}/rule/{{.ID}}/delete">Delete</button>
+                <header class="card-header d-flex flex-wrap align-items-center automod-open-header">
+                    <button type="button" class="btn btn-default btn-sm mr-3 automod-open" aria-expanded="false" aria-controls="automod-rule-{{.ID}}" aria-label="Edit rule"><i class="fas fa-chevron-down"></i></button>
+                    <div style="flex: 1 1 12em; min-width: 0">
+                        <h2 class="card-title">Rule #{{add $i 1}}: <span contenteditable="true" data-content-editable-form="Name" class="content-editable-form">{{or .Name "Un-named"}}</span></h2>
+                        <p class="card-subtitle automod-rule-summary"></p>
+                        <b class="automod-rule-flags"></b>
                     </div>
-                    <h2 class="card-title">Rule #{{$i}}: <span contenteditable="true" data-content-editable-form="Name" class="content-editable-form">{{or .Name "Un-named"}}</span></h2>
+                    <div class="d-flex align-items-center ml-auto pl-3">
+                        <div class="mr-3" title="Turn this rule on or off">
+                            <input type="checkbox" class="tgl tgl-flat" id="automod-rule-enabled-{{.ID}}" aria-label="Rule enabled" data-automod-rule-enabled="{{$ruleURL}}/enabled" {{if .Enabled}}checked{{end}}>
+                            <label class="tgl-btn mb-0" for="automod-rule-enabled-{{.ID}}"></label>
+                        </div>
+                        <button type="submit" class="btn btn-danger" formaction="{{$ruleURL}}/delete">Delete</button>
+                    </div>
                 </header>
-                <div class="card-body">
-                    <div class="automod-rule-part-table" data-automod-part-type=0>
-                        <b>Triggers</b>
-                        <table class="table table-sm mb-0">
-                            <thead>
-                                <tr>
-                                    <th class="automod-type-column">Type</th>
-                                    <th class="automod-options-column">Options</th>
-                                    <th class="automod-delete-column">-</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {{if .R}}{{range $j, $jv := .R.RuleAutomodRuleData}}{{if eq .Kind 0}}
-                                {{$settings := index (index $dot.RulePartData $i) $j}}
-                                {{$partType := index $dot.PartMap .TypeID}}
-                                {{mTemplate "automod_rule_part_row" "dot" $dot "partIndex" $j "settings" $settings "partType" $partType "part" . "kind" "trigger"}}
-                                {{end}}{{end}}{{end}}
-                            </tbody>
-                        </table>
-                        <button type="button" class="btn btn-primary btn-sm automod-add-rule-part">+</button>
-                    </div>
-                    <div class="automod-rule-part-table" data-automod-part-type=1>
-                        <b>Conditions</b>
-                        <table class="table table-sm mb-0">
-                            <thead>
-                                <tr>
-                                    <th class="automod-type-column">Type</th>
-                                    <th class="automod-options-column">Options</th>
-                                    <th class="automod-delete-column">-</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {{if.R}}{{range $j, $jv := .R.RuleAutomodRuleData}}{{if eq .Kind 1}}
-                                {{$settings := index (index $dot.RulePartData $i) $j}}
-                                {{$partType := index $dot.PartMap .TypeID}}
-                                {{mTemplate "automod_rule_part_row" "dot" $dot "partIndex" $j "settings" $settings "partType" $partType "part" . "kind" "condition"}}
-                                {{end}}{{end}}{{end}}
-                            </tbody>
-                        </table>
-                        <button type="button" class="btn btn-primary btn-sm automod-add-rule-part">+</button>
-                    </div>
-                    <div class="automod-rule-part-table" data-automod-part-type=2>
-                        <b>Effects</b>
-                        <table class="table table-sm mb-0">
-                            <thead>
-                                <tr>
-                                    <th class="automod-type-column">Type</th>
-                                    <th class="automod-options-column">Options</th>
-                                    <th class="automod-delete-column">-</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {{if .R}}{{range $j, $jv := .R.RuleAutomodRuleData}}{{if eq .Kind 2}}
-                                {{$settings := index (index $dot.RulePartData $i) $j}}
-                                {{$partType := index $dot.PartMap .TypeID}}
-                                {{mTemplate "automod_rule_part_row" "dot" $dot "partIndex" $j "settings" $settings "partType" $partType "part" . "kind" "effect"}}
-                                {{end}}{{end}}{{end}}
-                            </tbody>
-                        </table>
-                        <button type="button" class="btn btn-primary btn-sm automod-add-rule-part">+</button><br>
-                    </div>
-                    <button class="btn btn-success" type="submit">Save</button>
+                <div class="card-body automod-open-body" id="automod-rule-{{.ID}}" hidden>
+                    <div class="automod-rule-notes"></div>
+                    {{mTemplate "automod_part_list" "dot" $dot "parts" $parts "settings" $settings "kind" 0 "prefix" "Triggers" "title" "Triggers" "help" "when any of these happen"}}
+                    <hr class="my-3">
+                    {{mTemplate "automod_part_list" "dot" $dot "parts" $parts "settings" $settings "kind" 1 "prefix" "Conditions" "title" "Conditions" "help" "only if all of these are true"}}
+                    <hr class="my-3">
+                    {{mTemplate "automod_part_list" "dot" $dot "parts" $parts "settings" $settings "kind" 2 "prefix" "Effects" "title" "Effects" "help" "do this"}}
+                    <button class="btn btn-success mt-3" type="submit">Save</button>
                 </div>
             </section>
         </form>
+        {{end}}
     </div>
 </div>
-{{end}}
 {{else if not .InLogs}}
 {{range .AutomodLists}}
 <div class="row">
@@ -321,7 +337,7 @@ table{
                         <textarea class="form-control" name="Content" rows="5">{{range $k, $v :=  .Content}}{{if ne $k 0}}
 {{end}}{{.}}{{end}}</textarea>
                     </div>
-                    <button class="btn btn-success" type="submit">Save</button>
+                    <button class="btn btn-success mt-3" type="submit">Save</button>
                 </div>
             </section>
         </form>
@@ -354,305 +370,501 @@ table{
     </select>
 </div>
 
+{{if .CurrentRuleset}}
 <script>
 $(function(){
-    // Load in all part (triggers, conditions and effects) types
-    var partMap = [];
-    {{range $k, $v := .PartMap}}
-    partMap[{{$k}}] = {
-        name: "{{.Name}}",
-        description: "{{.Description}}",
-        kind: {{.Kind}},
-        options: JSON.parse({{json .UserSettings}})
-    }
-    {{end}}
+    var partTypes = JSON.parse({{json .EditorParts}});
+    var partGroups = JSON.parse({{json .PartGroups}});
+    var savedConflicts = JSON.parse({{json .RuleConflicts}});
+    var checkURL = "/manage/{{.ActiveGuild.ID}}/automod/ruleset/{{.CurrentRuleset.ID}}/check_rule";
+    var maxRuleParts = {{.MaxRuleParts}};
+    var newRuleID = "{{.NewRuleID}}";
+    var prefixes = ["Triggers", "Conditions", "Effects"];
+    var pickerPlaceholders = ["Search triggers", "Search conditions", "Search effects"];
 
-    function namePrefixFromKind(kind){
-        namePrefix = "Triggers."
-        if(kind == 1){
-            namePrefix = "Conditions."
-        }else if(kind == 2){
-            namePrefix = "Effects."
-        }
-
-        return namePrefix
+    function escapeHTML(text){
+        return $("<i>").text(text).html();
     }
 
-    $(document).off('click', '.automod-add-rule-part')
-    $(document).on('click', '.automod-add-rule-part', function(evt){
-        var kind = $(evt.target).closest("[data-automod-part-type]").attr("data-automod-part-type")
-
-        var tbody = $(evt.target).parent().find("tbody");
-        var rowIndex = tbody.children().length;
-        var row = createPartRow(kind, rowIndex)
-
-        tbody.append(row);
-    })
-
-    function createPartRow(kind, rowIndex){
-        namePrefix = namePrefixFromKind(kind)
-
-        var row = $("<tr class='automod-rule-row' data-automod-row-index='"+rowIndex+"'></tr>")
-
-        var selectName = namePrefix+rowIndex+".Type"
-        var typeSelect = $("<select class='form-control automod-type-dropdown' name='"+selectName+"'><option value='0' selected>None</option></select>")
-        for (var i = 0; i < partMap.length; i++) {
-            var partType = partMap[i]
-            if(!partType || partType.kind != kind) continue;
-
-            typeSelect.append("<option value='"+i+"'> "+partType.name+"</option>");
-        }
-
-        row.append($("<td class='d-flex'>").append(typeSelect))
-        row.append("<td class='automod-options-column'></td>")
-
-        row.append("<td><button type='button' class='btn btn-danger automod-delete-rule-part btn-sm' noconfirm>-</button></td>")
-
-        return row
+    function rowsOf(form, kind){
+        return form.find("[data-automod-part-type=" + kind + "] .automod-rule-row");
     }
 
-    $(document).off('change', '.automod-type-dropdown')
-    $(document).on("change", ".automod-type-dropdown", function(evt){
-        partTypeChanged($(evt.target));
-    })
+    // Summary shown while a rule is collapsed
 
-    function partTypeChanged(target){
-        var rowElem = target.closest(".automod-rule-row")
-        var kind = target.closest("[data-automod-part-type]").attr("data-automod-part-type")
-
-        var optionsColumn = rowElem.find(".automod-options-column")
-        var typSelectVal = target.val();
-
-        var opts = []
-        if (partMap[typSelectVal]){
-            opts = partMap[typSelectVal].options;
+    function settingText(row, key){
+        var input = row.find("[name$='.Data." + key + "']");
+        if(!input.is("select")){
+            var value = input.val() || "";
+            if(value === "0") return "";
+            return value.length > 40 ? value.slice(0, 40) + "..." : value;
         }
 
-        var namePrefix = namePrefixFromKind(kind);
-
-        var col = createOptionsColumn(opts, namePrefix+rowElem.attr("data-automod-row-index")+".Data.")
-        optionsColumn.replaceWith(col)
-
-        col.find("[data-plugin-multiselect]").each(function(i, v){
-            $(v).themePluginMultiSelect({});
-        })
-
-        var typeDropdownCell = rowElem.find(".automod-type-dropdown").parent();
-        typeDropdownCell.find("[data-toggle='tooltip']").detach()
-
-        if(partMap[typSelectVal] && partMap[typSelectVal].description){
-            var span = $('<span class="question-tooltip" data-toggle="tooltip" data-placement="bottom"><i class="fas fa-question"></i></span>')
-            span.attr("title", partMap[typSelectVal].description)
-            span.tooltip();
-
-            typeDropdownCell.append(span)
+        var names = input.find("option:selected").filter(function(){
+            return this.value && this.value !== "0";
+        }).map(function(){
+            return $(this).text().trim();
+        }).get();
+        if(names.length > 3){
+            names = names.slice(0, 2).concat("" + (names.length - 2) + " more");
         }
+        return names.join(", ");
     }
 
-    // Saving a rule turns its disabled effects back on, but doesn't reload the page.
-    $(document).off('async-form-saved.automod').on('async-form-saved.automod', function(evt){
-        $(evt.target).find(".automod-disabled-note").remove()
-    })
+    function partSummary(row){
+        var type = partTypes[row.find(".automod-type").val()];
+        if(!type) return "";
 
-    $(document).off('click', '.automod-delete-rule-part')
-    $(document).on('click', '.automod-delete-rule-part', function(evt){
-        var rowElem = $(evt.target).closest(".automod-rule-row")
+        var text = type.Summary.replace(/\[(.*?)\{(\w+)\}(.*?)\]/g, function(match, before, key, after){
+            var value = settingText(row, key);
+            return value ? before + escapeHTML(value) + after : "";
+        }).replace(/\{(\w+)\}/g, function(match, key){
+            return escapeHTML(settingText(row, key) || "...");
+        });
+        return row.find(".automod-disabled-note").length ? "<s>" + text + "</s>" : text;
+    }
 
-        tbody = rowElem.parent();
+    function joinSome(parts, shown, separator){
+        if(parts.length > shown + 1){
+            parts = parts.slice(0, shown).concat((parts.length - shown) + " more");
+        }
+        return parts.join(separator);
+    }
 
-        rowElem.detach();
+    function updateSummary(form){
+        var parts = prefixes.map(function(prefix, kind){
+            return rowsOf(form, kind).map(function(){ return partSummary($(this)); }).get();
+        });
+        form.find(".automod-rule-summary").html(
+            "<b>When</b> " + (joinSome(parts[0], 2, " <b>or</b> ") || "nothing yet") +
+            (parts[1].length ? " <b>and</b> " + joinSome(parts[1], 2, " <b>and</b> ") : "") +
+            " <b>&rarr;</b> " + (joinSome(parts[2], 3, ", ") || "nothing yet"));
+    }
 
-        // Update the indexes for all the rows, since the names contains them
-        updateRowIndexes(tbody);
-    })
+    function updateRulesetSummary(){
+        var form = $("#automod-ruleset");
+        var enabled = form.find("#automod-rs-enable").prop("checked");
+        var conditions = rowsOf(form, 1).map(function(){ return partSummary($(this)); }).get();
+        $("#automod-ruleset-summary").html(
+            (enabled ? "On" : "<b class='text-warning'>Off, none of these rules run</b>") +
+            (conditions.length ? " &middot; every rule needs: " + joinSome(conditions, 2, " <b>and</b> ") : ""));
+    }
 
-    function updateRowIndexes(tbody){
-        tbody.children("tr").each(function(i, v) {
-            var row = $(v)
-            row.attr("data-automod-row-index", i)
+    function updateLimit(form){
+        var full = form.find(".automod-rule-row").length >= maxRuleParts;
+        form.find(".automod-add-rule-part").prop("disabled", full);
+        form.find(".automod-limit-note").text(full ? "This rule has the maximum of " + maxRuleParts + " parts, remove one to add another." : "");
+    }
 
-            var typeDropdown = row.find(".automod-type-dropdown")
-            var name = typeDropdown.attr("name")
-            name = name.replace(/\d+/g, i)
-            typeDropdown.attr("name", name);
+    function count(number, singular, plural){
+        return number + " " + (number === 1 ? singular : plural);
+    }
 
-            var inputs = row.find('[name*=".Data."]')
-            inputs.each(function(j, htmlInput){
-                var name = $(htmlInput).attr("name")
-                name = name.replace(/\d+/g, i)
-                $(htmlInput).attr("name", name)
-            })
+    function updateFlags(form){
+        var conflicts = form.data("conflicts") || [];
+        var neverRuns = conflicts.some(function(c){ return c.NeverRuns; });
+        var disabled = form.find(".automod-disabled-note").length;
+        var flags = [];
+        if(neverRuns) flags.push("Never runs");
+        else if(conflicts.length) flags.push(count(conflicts.length, "thing to check", "things to check"));
+        if(disabled) flags.push(count(disabled, "effect disabled", "effects disabled"));
+        form.find(".automod-rule-flags").text(flags.join(" \u00b7 "))
+            .toggleClass("text-danger", neverRuns)
+            .toggleClass("text-warning", !neverRuns);
+    }
+
+    // Conflicts
+
+    function showConflicts(form, conflicts){
+        form.data("conflicts", conflicts);
+        form.find(".automod-part-notes, .automod-rule-notes").empty();
+        conflicts.forEach(function(c){
+            var target = c.Index < 0 ? form.find(".automod-rule-notes") : rowsOf(form, c.Kind).eq(c.Index).find(".automod-part-notes");
+            $("<p class='mb-0'>").addClass(c.NeverRuns ? "text-danger" : "text-warning")
+                .append("<i class='fas fa-exclamation-triangle' aria-hidden='true'></i> ", document.createTextNode(c.Text))
+                .appendTo(target);
+        });
+        updateFlags(form);
+    }
+
+    function postForm(url, data){
+        return fetch(url, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"content-type": "application/x-www-form-urlencoded"},
+            body: data
+        }).then(function(response){
+            if(!response.ok) throw new Error("status " + response.status);
+            return response.json();
         });
     }
 
-    function createOptionsColumn(opts, namePrefix){
-        var elem = $("<td class='automod-options-column'>")
-        for (var i = 0; i < opts.length; i++) {
-            var opt = opts[i];
-            createOpt(elem, namePrefix+opt.Key, opt);
-        }
-
-        return elem;
+    function checkConflicts(form){
+        var check = (form.data("check") || 0) + 1;
+        form.data("check", check);
+        clearTimeout(form.data("check-timer"));
+        form.data("check-timer", setTimeout(function(){
+            postForm(checkURL, form.serialize()).then(function(result){
+                if(form.data("check") === check) showConflicts(form, result.Conflicts);
+            }).catch(function(err){
+                console.error("Failed checking the rule", err);
+            });
+        }, 300));
     }
 
-    function createOpt(cell, key, opt, namePrefix){
-        var wrapper = $("<div class='col-md'><div class='form-group row'><label class='col-lg-2'>"+opt.Name+":</label><div class='col-lg-10 automod-part-setting'></div></div>")
-        var column = wrapper.find(".automod-part-setting")
-
-        switch(opt.Kind){
-        case "int":
-            var input = $("<input type='number' class='form-control' name='"+key+"'></input>");
-            if(opt.Min !== 0 || opt.Max !== 0){
-                input.attr("min", opt.Min)
-                input.attr("max", opt.Max)
-                input.attr("required", true)
-            }
-
-            if(opt.Default){
-                input.attr("value", opt.Default)
-            }
-
-            if(opt.Placeholder){
-                input.attr("placeholder", opt.Placeholder)
-            }
-
-            column.append(input)
-            break;
-        case "string":
-            var input = $("<input type='text' class='form-control' name='"+key+"'></input>");
-            if(opt.Min !== 0 || opt.Max !== 0){
-                input.attr("minlength", opt.Min)
-                input.attr("maxlength", opt.Max)
-                if(opt.Min !== 0){
-                    input.attr("required", true)
-                }
-            }
-
-            if(opt.Default){
-                input.attr("value", opt.Default)
-            }
-
-            if(opt.Placeholder){
-                input.attr("placeholder", opt.Placeholder)
-            }
-
-            column.append(input)
-            break;
-        case "bool":
-            // Rule parts get renumbered when one is removed, so the id can't be based on the field name.
-            var boolID = "am-new-" + Date.now() + "-" + Math.floor(Math.random() * 1e6)
-            var input = $("<input type='checkbox' class='tgl tgl-flat tgl-sm' name='"+key+"'>").attr("id", boolID)
-            if(opt.Default){
-                input.attr("checked", true)
-            }
-
-            var container = $("<div class='d-flex align-items-center'>")
-            container.append(input, $("<label class='tgl-btn mb-0'>").attr("for", boolID))
-            column.append(container)
-            break;
-        case "multi_role":
-            cloneDropdown(column, "#automod-roledropdown-multi-template", key, true);
-            break;
-        case "role":
-            cloneDropdown(column, "#automod-roledropdown-single-template", key, true);
-            break;
-        case "channel":
-            cloneDropdown(column, "#automod-channel-single-template", key, true);
-            break;
-        case "multi_channel":
-            cloneDropdown(column, "#automod-channel-multi-template", key, true);
-            break;
-        case "multi_channel_cat":
-            cloneDropdown(column, "#automod-channel-cat-multi-template", key, true);
-            break;
-        case "list":
-            cloneDropdown(column, "#automod-list-selection-template", key, true);
-            break;
-        }
-
-        if(opt.Help){
-            column.append($("<p class='help-block mb-0'>").text(opt.Help))
-        }
-
-        cell.append(wrapper);
+    function partsChanged(form){
+        form.trigger("change");
     }
 
-    function cloneDropdown(column, id, name){
-        var input = $(id).clone()
-        input.attr("id", "")
-        input.attr("name", name)
-        input.removeClass("hidden")
-        column.append(input)
+    $("#main-content").off(".automod");
 
-        return input
+    $("#main-content").on("input.automod change.automod", ".automod-rule", function(evt){
+        if($(evt.target).is("[data-automod-rule-enabled]")) return;
+        updateSummary($(this));
+        updateLimit($(this));
+        checkConflicts($(this));
+    });
+
+    $("#main-content").on("input.automod change.automod", "#automod-ruleset", updateRulesetSummary);
+
+    $("#main-content").on("click.automod", ".automod-open-header", function(evt){
+        if($(evt.target).closest("input, label, [contenteditable], button:not(.automod-open)").length) return;
+        var form = $(this).closest("form");
+        setOpen(form, form.find(".automod-open").attr("aria-expanded") !== "true");
+    });
+
+    function setOpen(form, open){
+        form.find(".automod-open").attr("aria-expanded", open)
+            .find(".fas").toggleClass("fa-chevron-down", !open).toggleClass("fa-chevron-up", open);
+        form.find(".automod-open-body").prop("hidden", !open);
     }
 
-    $(".automod-rule-part-table tbody").each(function(i, v){
-        updateRowIndexes($(v))
-    })
+    $("#main-content").on("change.automod", "[data-automod-rule-enabled]", function(){
+        var input = $(this);
+        var enabled = input.prop("checked");
+
+        input.prop("disabled", true);
+        postForm(input.attr("data-automod-rule-enabled"), "Enabled=" + enabled).then(function(result){
+            if(!result.ok) throw new Error("not saved");
+        }).catch(function(){
+            input.prop("checked", !enabled);
+            showAlerts(JSON.stringify([{Style: "danger", Message: "Couldn't turn the rule " + (enabled ? "on" : "off") + ", reload the page and try again."}]));
+        }).then(function(){
+            input.prop("disabled", false);
+        });
+    });
+
+    // Saving a rule turns its disabled effects back on, but doesn't reload the page.
+    $("#main-content").on("async-form-saved.automod", ".automod-rule", function(){
+        $(this).find(".automod-disabled-note").remove();
+        updateSummary($(this));
+        updateFlags($(this));
+    });
+
+    // Adding a rule reloads the page, which would drop unsaved changes to the other rules.
+    $("#main-content").on("click.automod", "#automod-new-rule button", function(evt){
+        if(!unsavedChangesStack.length) return;
+        evt.preventDefault();
+        var form = $(this).closest("form");
+        guardUnsavedNavigation(function(){
+            submitForm(form, form.attr("action"));
+        });
+    });
+    $("#main-content").on("change.automod", "#automod-new-rule-template", function(){
+        $("#automod-new-rule-description").text($(this).find("option:selected").attr("data-description") || "");
+    });
+
+    // Picker
+
+    var picker = null;
+
+    $("#main-content").on("click.automod", ".automod-add-rule-part", function(){
+        togglePicker($(this), null);
+    });
+    $("#main-content").on("click.automod", ".automod-pick-type", function(){
+        togglePicker($(this), $(this).closest(".automod-rule-row"));
+    });
+
+    // Capturing, because the role and channel dropdowns stop their clicks from bubbling
+    function closePickerOutside(evt){
+        if(!$(evt.target).closest(".automod-picker, .automod-add-rule-part, .automod-pick-type").length) closePicker();
+    }
+
+    function closePicker(){
+        document.removeEventListener("click", closePickerOutside, true);
+        if(!picker) return;
+        picker.elem.remove();
+        picker.button.attr("aria-expanded", false);
+        picker = null;
+    }
+
+    function togglePicker(button, row){
+        var wasOpen = picker && picker.button.is(button);
+        closePicker();
+        if(wasOpen) return;
+
+        var list = button.closest("[data-automod-part-type]");
+        var kind = +list.attr("data-automod-part-type");
+        var search = $("<input type='search' class='form-control' autocomplete='off'>")
+            .attr({placeholder: pickerPlaceholders[kind], "aria-label": pickerPlaceholders[kind]});
+        var opened = picker = {
+            button: button,
+            list: list,
+            row: row,
+            kind: kind,
+            hints: {},
+            search: search,
+            elem: $("<div class='automod-picker my-2'>").append(search, "<div class='dropdown-menu show position-static float-none w-100'></div>")
+        };
+
+        document.addEventListener("click", closePickerOutside, true);
+        button.attr("aria-expanded", true);
+        if(row){
+            row.after(picker.elem);
+        }else{
+            button.after(picker.elem);
+        }
+        renderPicker();
+
+        // Searching isn't a change to the rule
+        picker.elem.on("input change", function(evt){
+            evt.stopPropagation();
+        });
+        search.on("input", renderPicker);
+        picker.elem.on("keydown", function(evt){
+            if(evt.key === "Escape"){
+                closePicker();
+                button.focus();
+            }else if(evt.key === "Enter" && search.is(evt.target)){
+                evt.preventDefault();
+                if(search.val().trim()) opened.elem.find(".dropdown-item").first().click();
+            }
+        });
+        picker.elem.on("click", ".dropdown-item", function(){
+            pickType($(this).attr("data-type"));
+        });
+        search.focus();
+
+        var form = list.closest(".automod-rule");
+        if(!form.length) return;
+        var position = row ? list.find(".automod-rule-row").index(row) : -1;
+        postForm(checkURL, form.serialize() + "&HintKind=" + kind + "&HintReplace=" + position).then(function(result){
+            if(picker !== opened) return;
+            opened.hints = result.Hints || {};
+            opened.elem.find("[data-type]").each(function(){
+                addHint($(this));
+            });
+        }).catch(function(err){
+            console.error("Failed loading picker hints", err);
+        });
+    }
+
+    function pickType(typeID){
+        var list = picker.list;
+        var oldRow = picker.row;
+        var row = createPartRow(picker.kind, typeID);
+        closePicker();
+
+        if(oldRow) oldRow.replaceWith(row);
+        else list.find(".automod-rule-rows").append(row);
+
+        row.find("[data-plugin-multiselect]").each(function(){
+            $(this).themePluginMultiSelect({});
+        });
+        updateRowIndexes(list);
+        partsChanged(list.closest("form"));
+        row.find(".automod-pick-type").focus();
+    }
+
+    function addHint(item){
+        var hint = picker.hints[item.attr("data-type")];
+        if(hint) $("<small class='d-block text-warning'>").text(hint).appendTo(item);
+    }
+
+    function renderPicker(){
+        var words = picker.search.val().toLowerCase().split(/\s+/).filter(Boolean);
+        var results = picker.elem.find(".dropdown-menu").empty();
+        partGroups.forEach(function(group){
+            if(group.Kind !== picker.kind) return;
+            var items = group.Types.filter(function(id){
+                var text = (group.Name + " " + partTypes[id].Name + " " + partTypes[id].Description).toLowerCase();
+                return words.every(function(word){ return text.indexOf(word) !== -1; });
+            });
+            if(!items.length) return;
+
+            if(results.children().length) results.append("<div class='dropdown-divider'></div>");
+            results.append($("<h6 class='dropdown-header'>").text(group.Name));
+            items.forEach(function(id){
+                var item = $("<button type='button' class='dropdown-item text-wrap'>").attr("data-type", id)
+                    .append($("<b class='d-block'>").text(partTypes[id].Name), $("<small>").text(partTypes[id].Description));
+                addHint(item);
+                results.append(item);
+            });
+        });
+        if(!results.children().length) results.append("<p class='m-2'>Nothing matches that, try a shorter word.</p>");
+    }
+
+    // Rows
+
+    $("#main-content").on("click.automod", ".automod-delete-rule-part", function(){
+        var list = $(this).closest("[data-automod-part-type]");
+        closePicker();
+        $(this).closest(".automod-rule-row").remove();
+        updateRowIndexes(list);
+        partsChanged(list.closest("form"));
+        list.find(".automod-add-rule-part").focus();
+    });
+
+    // The names of the inputs contain the position of the row
+    function updateRowIndexes(list){
+        var rows = list.find(".automod-rule-row");
+        rows.each(function(i){
+            $(this).find("[name]").each(function(){
+                this.name = this.name.replace(/\.\d+\./, "." + i + ".");
+            });
+        });
+    }
+
+    function createPartRow(kind, typeID){
+        var type = partTypes[typeID];
+        var namePrefix = prefixes[kind] + ".0.";
+        var row = $("<div class='automod-rule-row'>");
+
+        var typeCell = $("<div class='d-flex'>").append(
+            $("<input type='hidden' class='automod-type'>").attr("name", namePrefix + "Type").val(typeID),
+            $("<button type='button' class='form-control text-left automod-pick-type' aria-expanded='false'>").text(type.Name + " ").append("<i class='fas fa-caret-down ml-2' aria-hidden='true'></i>"));
+        if(type.Description){
+            $("<span class='question-tooltip' data-toggle='tooltip' data-placement='bottom'><i class='fas fa-question'></i></span>")
+                .attr("title", type.Description).tooltip().appendTo(typeCell);
+        }
+        row.append(typeCell, "<button type='button' class='btn btn-danger automod-delete-rule-part' aria-label='Remove' noconfirm>-</button>");
+
+        var options = $("<div class='automod-options-column'>").appendTo(row);
+        (type.Options || []).forEach(function(option){
+            createOption(option, namePrefix + "Data." + option.Key).appendTo(options);
+        });
+        options.append("<div class='automod-part-notes'></div>");
+
+        return row;
+    }
+
+    var dropdownTemplates = {
+        multi_role: "#automod-roledropdown-multi-template",
+        role: "#automod-roledropdown-single-template",
+        channel: "#automod-channel-single-template",
+        multi_channel: "#automod-channel-multi-template",
+        multi_channel_cat: "#automod-channel-cat-multi-template",
+        list: "#automod-list-selection-template"
+    };
+
+    function createOption(option, name){
+        var wrapper = $("<div class='automod-option'><label class='mb-0'></label><div></div></div>").toggleClass("automod-option-bool", option.Kind === "bool");
+        wrapper.children("label").text(option.Name + ":");
+        var column = wrapper.children("div");
+        var input;
+
+        if(option.Kind === "bool"){
+            // Rows get renumbered, so the id can't be based on the field name.
+            var id = "am-new-" + Date.now() + "-" + Math.floor(Math.random() * 1e6);
+            input = $("<input type='checkbox' class='tgl tgl-flat tgl-sm'>").attr("id", id).prop("checked", !!option.Default);
+            column.append($("<div class='d-flex align-items-center'>").append(input, $("<label class='tgl-btn mb-0'>").attr("for", id)));
+        }else if(option.Kind === "int" || option.Kind === "string"){
+            var isInt = option.Kind === "int";
+            input = $("<input class='form-control'>").attr("type", isInt ? "number" : "text");
+            if(option.Min !== 0 || option.Max !== 0){
+                input.attr(isInt ? "min" : "minlength", option.Min).attr(isInt ? "max" : "maxlength", option.Max);
+                input.prop("required", isInt || option.Min !== 0);
+            }
+            input.val(option.Default || (isInt ? Math.max(option.Min, 0) : ""));
+            if(option.Placeholder) input.attr("placeholder", option.Placeholder);
+            column.append(input);
+        }else{
+            input = $(dropdownTemplates[option.Kind]).clone().removeAttr("id");
+            column.append(input);
+        }
+        input.attr({name: name, "aria-label": option.Name});
+
+        if(option.Help) $("<p class='help-block mb-0'>").text(option.Help).appendTo(wrapper);
+        return wrapper;
+    }
+
+    updateRulesetSummary();
+    $(".automod-rule").each(function(){
+        var form = $(this);
+        updateSummary(form);
+        updateLimit(form);
+        showConflicts(form, savedConflicts[form.attr("data-rule-id")] || []);
+        if(form.attr("data-rule-id") === newRuleID){
+            setOpen(form, true);
+            this.scrollIntoView();
+        }
+    });
 })
 </script>
+{{end}}
+
 
 {{template "cp_footer" .}}
 {{end}}
 
 
-{{define "automod_rule_part_row"}}
-{{$namePrefix := "Triggers"}}
-{{if eq .kind "condition"}}
-{{$namePrefix = "Conditions"}}
-{{else if eq .kind "effect"}}
-{{$namePrefix = "Effects"}}
+{{define "automod_part_list"}}
+{{$list := .}}
+{{$index := 0}}
+<div data-automod-part-type="{{.kind}}">
+    <b>{{.title}}</b> <small class="text-muted">{{.help}}</small>
+    <div class="automod-rule-rows">
+        {{range $i, $part := .parts}}{{if eq .Kind $list.kind}}
+        {{mTemplate "automod_rule_part_row" "dot" $list.dot "namePrefix" $list.prefix "partIndex" $index "settings" (index $list.settings $i) "partType" (index $list.dot.PartMap .TypeID) "part" .}}
+        {{$index = add $index 1}}
+        {{end}}{{end}}
+    </div>
+    <button type="button" class="btn btn-primary btn-sm mt-2 automod-add-rule-part" aria-expanded="false" aria-label="Add to {{.title}}">+</button>
+    <small class="automod-limit-note text-muted ml-2"></small>
+</div>
 {{end}}
-<tr class="automod-rule-row">
-    <td>
-        <div class="form-gorup d-flex">
-            <select class="form-control automod-type-dropdown" name="{{$namePrefix}}.{{.partIndex}}.Type">
-                <option value="0"{{if eq .part.TypeID 0}}selected{{end}}>None</option>
-                {{$kind := .part.Kind}}
-                {{$selected := .part.TypeID}}
-                {{range .dot.PartList}}{{if eq .Part.Kind $kind}}
-                <option value="{{.ID}}" {{if eq $selected .ID}} selected {{end}} title="{{.Part.Description}}">{{.Part.Name}}</option>
-                {{end}}{{end}}
-            </select>
-            {{if .partType.Description}}<span class="question-tooltip" data-toggle="tooltip" data-placement="bottom" title="{{.partType.Description}}"><i class="fas fa-question"></i></span>{{end}}
-        </div>
-    </td>
-    <td class="automod-options-column">
-        <!-- Options here -->
+
+{{define "automod_rule_part_row"}}
+<div class="automod-rule-row">
+    <div class="d-flex">
+        <input type="hidden" class="automod-type" name="{{.namePrefix}}.{{.partIndex}}.Type" value="{{.part.TypeID}}">
+        <button type="button" class="form-control text-left automod-pick-type" aria-expanded="false">{{.partType.Name}} <i class="fas fa-caret-down ml-2" aria-hidden="true"></i></button>
+        {{if .partType.Description}}<span class="question-tooltip" data-toggle="tooltip" data-placement="bottom" title="{{.partType.Description}}"><i class="fas fa-question"></i></span>{{end}}
+    </div>
+    <button type="button" class="btn btn-danger automod-delete-rule-part" aria-label="Remove" noconfirm>-</button>
+    <div class="automod-options-column">
         {{$dot := .}}
         {{range .partType.UserSettings}}
-        <div class="col-md">
-            <div class='form-group row'>
-                <label class='col-lg-2'>{{.Name}}:</label>
-                <div class='col-lg-10'>
-                    {{$name := joinStr "." $namePrefix $dot.partIndex "Data" .Key}}
+            <div class="automod-option {{if eq .Kind "bool"}}automod-option-bool{{end}}">
+                <label class="mb-0">{{.Name}}:</label>
+                <div>
+                    {{$name := joinStr "." $dot.namePrefix $dot.partIndex "Data" .Key}}
                     {{if eq .Kind "int"}}
-                    <input type='number' class='form-control' name="{{$name}}" {{if or .Min .Max}} min="{{.Min}}" max="{{.Max}}" {{end}} value="{{index $dot.settings .Key}}"></input>
+                    <input type='number' class='form-control' name="{{$name}}" aria-label="{{.Name}}" {{if or .Min .Max}} min="{{.Min}}" max="{{.Max}}" {{end}} value="{{index $dot.settings .Key}}">
                     {{else if eq .Kind "multi_role"}}
-                    <select name="{{$name}}" data-plugin-multiselect class="multiselect form-control" multiple="multiple">
+                    <select name="{{$name}}" aria-label="{{.Name}}" data-plugin-multiselect class="multiselect form-control" multiple="multiple">
                         {{roleOptionsMulti $dot.dot.ActiveGuild.Roles nil (index $dot.settings .Key)}}
                     </select>
                     {{else if eq .Kind "role"}}
-                    <select name="{{$name}}" class="form-control" >
+                    <select name="{{$name}}" aria-label="{{.Name}}" class="form-control" >
                         {{roleOptions $dot.dot.ActiveGuild.Roles nil (index $dot.settings .Key)}}
                     </select>
                     {{else if eq .Kind "channel"}}
-                    <select name="{{$name}}" class="form-control">
+                    <select name="{{$name}}" aria-label="{{.Name}}" class="form-control">
                         {{textChannelOptions $dot.dot.ActiveGuild.Channels (index $dot.settings .Key) true "None"}}
                     </select>
                     {{else if eq .Kind "multi_channel"}}
-                    <select name="{{$name}}" class="multiselect form-control" multiple="multiple" data-plugin-multiselect>
+                    <select name="{{$name}}" aria-label="{{.Name}}" class="multiselect form-control" multiple="multiple" data-plugin-multiselect>
                         {{textChannelOptionsMulti $dot.dot.ActiveGuild.Channels (index $dot.settings .Key)}}
                     </select>
                     {{else if eq .Kind "multi_channel_cat"}}
-                    <select name="{{$name}}" class="multiselect form-control" multiple="multiple" data-plugin-multiselect>
+                    <select name="{{$name}}" aria-label="{{.Name}}" class="multiselect form-control" multiple="multiple" data-plugin-multiselect>
                         {{catChannelOptionsMulti $dot.dot.ActiveGuild.Channels (index $dot.settings .Key)}}
                     </select>
                     {{else if eq .Kind "string"}}
-                    <input type='text' class='form-control' name="{{$name}}" {{if or .Min .Max}}{{if ne .Min 0}}required{{end}} minlength="{{.Min}}" maxlength="{{.Max}}" {{end}} value="{{index $dot.settings .Key}}"></input>
+                    <input type='text' class='form-control' name="{{$name}}" aria-label="{{.Name}}" {{if or .Min .Max}}{{if ne .Min 0}}required{{end}} minlength="{{.Min}}" maxlength="{{.Max}}" {{end}} value="{{index $dot.settings .Key}}">
                     {{else if eq .Kind "list"}}
-                    <select name="{{$name}}" class="form-control">
+                    <select name="{{$name}}" aria-label="{{.Name}}" class="form-control">
                         {{$selectedList := (index $dot.settings .Key)}}
                         {{range $dot.dot.AutomodLists}}
                         <option value="{{.ID}}" {{if eq $selectedList .ID}} selected{{end}}>{{.Name}}</option>
@@ -662,23 +874,18 @@ $(function(){
                     </select>
                     {{else if eq .Kind "bool"}}
                     <div class="d-flex align-items-center">
-                        <input type="checkbox" class="tgl tgl-flat tgl-sm" id="am-part-{{$dot.part.ID}}-{{.Key}}" name="{{$name}}" {{if  (index $dot.settings .Key)}}checked{{end}}>
+                        <input type="checkbox" class="tgl tgl-flat tgl-sm" id="am-part-{{$dot.part.ID}}-{{.Key}}" name="{{$name}}" aria-label="{{.Name}}" {{if  (index $dot.settings .Key)}}checked{{end}}>
                         <label for="am-part-{{$dot.part.ID}}-{{.Key}}" class="tgl-btn mb-0"></label>
                     </div>
                     {{end}}
-                    {{if .Help}}<p class="help-block mb-0">{{.Help}}</p>{{end}}
                 </div>
+                {{if .Help}}<p class="help-block mb-0">{{.Help}}</p>{{end}}
             </div>
-        </div>
         {{end}}
-        {{if eq .kind "effect"}}{{with index .settings "DisabledReason"}}
+        {{with index .settings "DisabledReason"}}
         <p class="text-warning mb-0 automod-disabled-note"><i class="fas fa-exclamation-triangle"></i> Disabled, because {{.}}. Fix this, then save the rule to turn it back on.</p>
-        {{end}}{{end}}
-    </td>
-    <td>
-        <div class="btn-group">
-            <button class="btn btn-danger btn-sm automod-delete-rule-part" noconfirm>-</button>
-        </div>
-    </td>
-</tr>
+        {{end}}
+        <div class="automod-part-notes"></div>
+    </div>
+</div>
 {{end}}
