@@ -307,6 +307,18 @@ func TestCronNextRunTime(t *testing.T) {
 			RefTime: zero.Add(2 * time.Hour),
 			Want:    runOnDate(month(time.April), day(1), hour(1), minute(0))},
 
+		{Name: "every 30 minutes of day 1-7 with exclude mon-fri",
+			Cron:    "*/30 * 1-7 * *",
+			Exclude: exclude{Days: []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday}},
+			RefTime: zero,
+			Want:    runOnDate(day(6), hour(0), minute(0))},
+
+		{Name: "on a date that does not exist with exclude days",
+			Cron:    "0 0 31 2 *",
+			Exclude: exclude{Days: []time.Weekday{time.Monday}},
+			RefTime: now,
+			Want:    neverRuns()},
+
 		{Name: "on minute 0 of mon,tue,wed with exclude days and hours",
 			Cron:    "0 * * * 1,2,3",
 			Exclude: exclude{Days: []time.Weekday{time.Tuesday}, Hours: allHoursExcept(1)},

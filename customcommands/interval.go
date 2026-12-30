@@ -120,10 +120,18 @@ func CalcNextRunTime(cc *models.CustomCommand, now time.Time) time.Time {
 			// the lucky scenarios where it's calculated right on the first
 			// try, this won't need to loop.
 			timeNext = specSchedule.Next(timeNext)
+			if timeNext.IsZero() {
+				// no matching date, can't run
+				break
+			}
 			timeNextWeekdayIsBlacklisted := slices.Contains(cc.TimeTriggerExcludingDays, int64(timeNext.Weekday()))
 			if !timeNextWeekdayIsBlacklisted {
 				break
 			}
+			// skip the rest of the blacklisted day, stepping through every run
+			// of it could use up all the tries and leave us on that day
+			year, month, day := timeNext.Date()
+			timeNext = time.Date(year, month, day, 23, 59, 59, 0, time.UTC)
 		}
 		tNext = timeNext
 	}
