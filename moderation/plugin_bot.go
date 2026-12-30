@@ -333,9 +333,29 @@ func HandleChannelCreateUpdate(evt *eventsystem.EventData) (retry bool, err erro
 		return false, nil
 	}
 
+	if evt.GS.GetRole(config.MuteRole) == nil {
+		return false, nil
+	}
+
 	RefreshMuteOverrideForChannel(config, dstate.ChannelStateFromDgo(channel))
 
 	return false, nil
+}
+
+func canEditOverwrites(gs *dstate.GuildSet, channel dstate.ChannelState) bool {
+	// errors for channels missing from state, which are the ones the bot cannot view
+	perms, err := bot.BotPermissions(gs, channel.ID)
+	if err != nil {
+		return false
+	}
+
+	required := discordgo.PermissionManageRoles | discordgo.PermissionViewChannel
+	if channel.Type == discordgo.ChannelTypeGuildVoice || channel.Type == discordgo.ChannelTypeGuildStageVoice {
+		// missing connect implicitly denies managing voice channels
+		required |= discordgo.PermissionVoiceConnect
+	}
+
+	return perms&required == required
 }
 
 func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) {
@@ -344,7 +364,8 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 		return
 	}
 
-	if hasPerms, _ := bot.BotHasPermission(channel.GuildID, channel.ID, discordgo.PermissionManageRoles); !hasPerms {
+	gs := bot.State.GetGuild(channel.GuildID)
+	if gs == nil || !canEditOverwrites(gs, channel) {
 		return
 	}
 
