@@ -24,7 +24,6 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/moderation/models"
 	"github.com/karlseguin/ccache"
 	"github.com/mediocregopher/radix/v3"
-	"github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
 )
 
@@ -343,43 +342,31 @@ func HandleChannelCreateUpdate(evt *eventsystem.EventData) (retry bool, err erro
 	return false, nil
 }
 
-// editableOverwritePerms returns which of the wanted permissions discord lets the bot change in the channel's overwrites
-func editableOverwritePerms(gs *dstate.GuildSet, channel dstate.ChannelState, wanted int64) int64 {
+// botOverwritePerms returns the bot's permissions in the channel, ok is false if it can't edit the channel's overwrites
+func botOverwritePerms(gs *dstate.GuildSet, channel dstate.ChannelState) (perms int64, ok bool) {
 	// channels the bot cannot view are not in state
 	if gs.GetChannel(channel.ID) == nil {
-		return 0
+		return 0, false
 	}
 
 	ms, err := bot.GetMember(gs.ID, common.BotUser.ID)
 	if err != nil {
-		return 0
+		return 0, false
 	}
 
 	botID, roles := ms.User.ID, ms.Member.Roles
-	serverPerms := dstate.CalculateBasePermissions(gs.ID, gs.OwnerID, gs.Roles, botID, roles)
-	if serverPerms == dstate.AllPermissions {
-		return wanted
-	}
-
-	perms := dstate.ApplyChannelPermissions(serverPerms, gs.ID, channel.PermissionOverwrites, botID, roles)
+	perms = dstate.CalculatePermissions(&gs.GuildState, gs.Roles, channel.PermissionOverwrites, botID, roles)
 	perms = dstate.ApplyChannelManageRoles(perms, gs.ID, channel.PermissionOverwrites, botID, roles)
 
-	required := discordgo.PermissionManageRoles | discordgo.PermissionViewChannel
-	if channel.Type == discordgo.ChannelTypeGuildVoice || channel.Type == discordgo.ChannelTypeGuildStageVoice {
-		// missing connect implicitly denies managing voice channels
-		required |= discordgo.PermissionVoiceConnect
-	}
+	const required = discordgo.PermissionManageRoles | discordgo.PermissionViewChannel
+	return perms, perms&required == required
+}
 
-	if perms&required != required {
-		return 0
-	}
-
-	// only permissions the bot has in the channel can be changed, unless an overwrite in the channel grants it Manage Roles
-	if dstate.ApplyChannelManageRoles(0, gs.ID, channel.PermissionOverwrites, botID, roles) != 0 {
-		return wanted
-	}
-
-	return wanted & perms
+// muteOverwrite returns the mute role's overwrite with the provided permissions denied, and whether that changes anything
+func muteOverwrite(current discordgo.PermissionOverwrite, deny int64) (allows, denies int64, changed bool) {
+	allows = current.Allow &^ deny
+	denies = current.Deny | deny
+	return allows, denies, allows != current.Allow || denies != current.Deny
 }
 
 func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) {
@@ -393,75 +380,49 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 		return
 	}
 
-	var override *discordgo.PermissionOverwrite
+	botPerms, ok := botOverwritePerms(gs, channel)
+	if !ok {
+		return
+	}
 
-	// Check for existing override
+	var current discordgo.PermissionOverwrite
 	for _, v := range channel.PermissionOverwrites {
 		if v.Type == discordgo.PermissionOverwriteTypeRole && v.ID == config.MuteRole {
-			override = &v
+			current = v
 			break
 		}
 	}
 
-	MuteDeniedChannelPermsFinal := MuteDeniedChannelPerms
+	deny := MuteDeniedChannelPerms
 	if config.MuteDisallowReactionAdd {
-		MuteDeniedChannelPermsFinal = MuteDeniedChannelPermsFinal | discordgo.PermissionAddReactions
+		deny |= discordgo.PermissionAddReactions
 	}
 
-	MuteDeniedChannelPermsFinal = editableOverwritePerms(gs, channel, MuteDeniedChannelPermsFinal)
-	if MuteDeniedChannelPermsFinal == 0 {
-		return
-	}
-
-	allows := int64(0)
-	denies := MuteDeniedChannelPermsFinal
-	changed := true
-
-	if override != nil {
-		allows = override.Allow
-		denies = override.Deny
-		changed = false
-
-		if (allows & MuteDeniedChannelPermsFinal) != 0 {
-			// One of the mute permissions was in the allows, remove it
-			allows &= ^MuteDeniedChannelPermsFinal
-			changed = true
+	err := denyMutePerms(config.MuteRole, channel.ID, current, deny)
+	if common.IsDiscordErr(err, discordgo.ErrCodeMissingPermissions) {
+		// discord can reject the whole update over permissions the bot doesn't have in the channel or its category,
+		// so deny the ones it does have
+		if categoryPerms, permsErr := bot.BotPermissions(gs, channel.ParentID); permsErr == nil {
+			botPerms &= categoryPerms
 		}
 
-		if (denies & MuteDeniedChannelPermsFinal) != MuteDeniedChannelPermsFinal {
-			// Missing one of the mute permissions
-			denies |= MuteDeniedChannelPermsFinal
-			changed = true
+		if allowed := deny & botPerms; allowed != 0 && allowed != deny {
+			err = denyMutePerms(config.MuteRole, channel.ID, current, allowed)
 		}
 	}
 
-	if changed {
-		err := common.BotSession.ChannelPermissionSet(channel.ID, config.MuteRole, discordgo.PermissionOverwriteTypeRole, allows, denies)
-		if err != nil {
-			logMuteOverwriteError(err, gs, channel, override, allows, denies)
-		}
+	if err != nil {
+		logger.WithError(err).WithField("guild", channel.GuildID).WithField("channel", channel.ID).Warn("failed updating mute role overwrite")
 	}
 }
 
-func logMuteOverwriteError(err error, gs *dstate.GuildSet, channel dstate.ChannelState, previous *discordgo.PermissionOverwrite, allows, denies int64) {
-	if previous == nil {
-		previous = &discordgo.PermissionOverwrite{}
+func denyMutePerms(muteRole, channelID int64, current discordgo.PermissionOverwrite, deny int64) error {
+	allows, denies, changed := muteOverwrite(current, deny)
+	if !changed {
+		return nil
 	}
 
-	serverPerms, _ := bot.BotPermissions(gs, 0)
-	channelPerms, _ := bot.BotPermissions(gs, channel.ID)
-
-	logger.WithError(err).WithFields(logrus.Fields{
-		"guild":         gs.ID,
-		"channel":       channel.ID,
-		"channel_type":  channel.Type,
-		"allow":         allows,
-		"deny":          denies,
-		"prev_allow":    previous.Allow,
-		"prev_deny":     previous.Deny,
-		"server_perms":  serverPerms,
-		"channel_perms": channelPerms,
-	}).Warn("failed updating mute role overwrite")
+	return common.BotSession.ChannelPermissionSet(channelID, muteRole, discordgo.PermissionOverwriteTypeRole, allows, denies)
 }
 
 func HandleGuildAuditLogEntryCreate(evt *eventsystem.EventData) (retry bool, err error) {
