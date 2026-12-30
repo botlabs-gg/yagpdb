@@ -24,6 +24,7 @@ import (
 	"github.com/botlabs-gg/yagpdb/v2/moderation/models"
 	"github.com/karlseguin/ccache"
 	"github.com/mediocregopher/radix/v3"
+	"github.com/sirupsen/logrus"
 	"golang.org/x/time/rate"
 )
 
@@ -373,12 +374,12 @@ func editableOverwritePerms(gs *dstate.GuildSet, channel dstate.ChannelState, wa
 		return 0
 	}
 
-	// only permissions the bot has itself can be changed, unless an overwrite in the channel grants it Manage Roles
+	// only permissions the bot has in the channel can be changed, unless an overwrite in the channel grants it Manage Roles
 	if dstate.ApplyChannelManageRoles(0, gs.ID, channel.PermissionOverwrites, botID, roles) != 0 {
 		return wanted
 	}
 
-	return wanted & (serverPerms | perms)
+	return wanted & perms
 }
 
 func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) {
@@ -437,9 +438,30 @@ func RefreshMuteOverrideForChannel(config *Config, channel dstate.ChannelState) 
 	if changed {
 		err := common.BotSession.ChannelPermissionSet(channel.ID, config.MuteRole, discordgo.PermissionOverwriteTypeRole, allows, denies)
 		if err != nil {
-			logger.WithError(err).WithField("guild", channel.GuildID).WithField("channel", channel.ID).Warn("failed updating mute role overwrite")
+			logMuteOverwriteError(err, gs, channel, override, allows, denies)
 		}
 	}
+}
+
+func logMuteOverwriteError(err error, gs *dstate.GuildSet, channel dstate.ChannelState, previous *discordgo.PermissionOverwrite, allows, denies int64) {
+	if previous == nil {
+		previous = &discordgo.PermissionOverwrite{}
+	}
+
+	serverPerms, _ := bot.BotPermissions(gs, 0)
+	channelPerms, _ := bot.BotPermissions(gs, channel.ID)
+
+	logger.WithError(err).WithFields(logrus.Fields{
+		"guild":         gs.ID,
+		"channel":       channel.ID,
+		"channel_type":  channel.Type,
+		"allow":         allows,
+		"deny":          denies,
+		"prev_allow":    previous.Allow,
+		"prev_deny":     previous.Deny,
+		"server_perms":  serverPerms,
+		"channel_perms": channelPerms,
+	}).Warn("failed updating mute role overwrite")
 }
 
 func HandleGuildAuditLogEntryCreate(evt *eventsystem.EventData) (retry bool, err error) {

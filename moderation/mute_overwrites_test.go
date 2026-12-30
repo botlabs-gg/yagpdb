@@ -42,6 +42,8 @@ func TestEditableOverwritePerms(t *testing.T) {
 		{"no manage roles", discordgo.PermissionViewChannel | wanted, 0, 0, text, false, 0},
 		{"manage roles denied in channel", viewAndManage | wanted, 0, discordgo.PermissionManageRoles, text, false, 0},
 		{"lacks speak", viewAndManage | send, 0, 0, text, false, send},
+		{"send denied in channel", viewAndManage | wanted, 0, send, text, false, speak},
+		{"speak only allowed in channel", viewAndManage | send, speak, 0, text, false, wanted},
 		{"lacks speak but manage roles allowed in channel", viewAndManage | send, discordgo.PermissionManageRoles, 0, text, false, wanted},
 		{"voice without connect", viewAndManage | wanted, 0, 0, voice, false, 0},
 		{"voice with connect", viewAndManage | wanted | discordgo.PermissionVoiceConnect, 0, 0, voice, false, wanted},
